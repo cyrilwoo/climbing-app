@@ -2,7 +2,7 @@
 <html lang="cs" data-brand="limit">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Stavění Limit + Lanovka</title>
   <meta name="theme-color" content="#1C1D22" />
   <!-- ?brand=lanovka = oblé tvary Lanovky místo hranatých LIMIT. -->
@@ -6794,7 +6794,7 @@
           </header>
           )}
 
-          <main className={`pb-[calc(var(--strip-h,0px)+6rem)] lg:pb-12 space-y-5 ${zView || view === 'zavody' || view === 'prehled' ? '' : 'px-4 lg:px-0 py-5 lg:py-0'} ${zView || view === 'zavody' || view === 'prehled' || (view === 'tyden' && isDesk) ? '' : 'lg:px-8 lg:py-5'} ${zView || view === 'zavody' || view === 'prehled' ? '' : 'lg:max-w-[90rem] lg:mx-auto'}`}>
+          <main className={`pb-[calc(var(--strip-h,0px)+6rem+env(safe-area-inset-bottom))] lg:pb-12 space-y-5 ${zView || view === 'zavody' || view === 'prehled' ? '' : 'px-4 lg:px-0 py-5 lg:py-0'} ${zView || view === 'zavody' || view === 'prehled' || (view === 'tyden' && isDesk) ? '' : 'lg:px-8 lg:py-5'} ${zView || view === 'zavody' || view === 'prehled' ? '' : 'lg:max-w-[90rem] lg:mx-auto'}`}>
             {/* Nová verze appky: tichý řádek s malinovou čárou (decentní proužky) */}
             {reloading && (
               <section data-reloading className={zView ? 'max-w-[64rem] mx-auto px-4 lg:px-9 pt-5' : 'px-4 lg:px-9 pt-5 max-w-[64rem]'}>
@@ -6995,22 +6995,27 @@
           {slotView && !isDesk && view !== 'tyden' && admin && renderPhonePool()}
 
           {/* ── Telefon: spodní navigace ── */}
-          {/* segmentový přepínač jako Stavění / Sundávání / Oboje (Cyril 30. 11.: „proč tam nejsou hezké přepínače v butonech") */}
-          <nav className="lg:hidden fixed inset-x-0 bottom-[var(--strip-h,0px)] z-40 bg-[#17181C] border-t border-white/5 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-            <div className="grid grid-cols-4 gap-1 p-1 rounded-ctl bg-white/[0.03]" role="group" aria-label="Menu">
-            {[['kalendar', 'Kalendář'], ['zapsat', 'Zapsat'], ['moje', 'Moje'], ['vic', 'Víc']].map(([id, label]) => {
+          {/* Klasická iOS lišta (Cyril 30. 11.): přes celou šířku, ikonka + popisek, aktivní malinová; dole místo pro proužek iPhonu */}
+          <nav className="lg:hidden fixed inset-x-0 bottom-[var(--strip-h,0px)] z-40 bg-[#17181C] border-t border-white/[0.06]
+            grid grid-cols-4 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]" aria-label="Menu">
+            {[['kalendar', 'Kalendář', <><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>],
+              ['zapsat', 'Zapsat', <><path d="M12 20h8" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></>],
+              ['moje', 'Moje', <><circle cx="12" cy="8" r="4" /><path d="M4.5 21a7.5 7.5 0 0 1 15 0" /></>],
+              ['vic', 'Víc', <><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></>]].map(([id, label, icon]) => {
               const on = id === 'vic' ? (moreOpen || !['kalendar', 'zapsat', 'moje'].includes(view)) : view === id && !moreOpen;
               return (
                 <button key={id} onClick={() => { if (id === 'vic') setMoreOpen(o => !o); else { setView(id); setMoreOpen(false); setPick(null); window.scrollTo(0, 0); } }} aria-pressed={on}
-                  className={`min-h-[52px] px-1 rounded-ctl text-[16px] whitespace-nowrap transition-colors ${on ? 'bg-brand-surface-2 text-brand-text font-semibold ring-1 ring-inset ring-brand-accent/70' : 'text-brand-muted'}`}>{label}</button>
+                  className={`min-h-[60px] pt-2 pb-1.5 flex flex-col items-center justify-center gap-1 transition-colors ${on ? 'text-brand-accent-lite' : 'text-brand-muted'}`}>
+                  <svg className="w-[26px] h-[26px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{icon}</svg>
+                  <span className={`text-[13px] leading-none ${on ? 'font-semibold' : 'font-medium'}`}>{label}</span>
+                </button>
               );
             })}
-            </div>
           </nav>
           {moreOpen && !isDesk && (
             <div className="fixed inset-0 z-[35] bg-black/50" onClick={() => setMoreOpen(false)}>
               <div role="dialog" aria-label="Další" onClick={e => e.stopPropagation()}
-                className="absolute inset-x-0 bottom-[calc(var(--strip-h,0px)+4.75rem)] bg-[#1F2025] rounded-t-[18px] p-4 flex flex-col gap-1 animate-sheet">
+                className="absolute inset-x-0 bottom-[calc(var(--strip-h,0px)+60px+env(safe-area-inset-bottom))] bg-[#1F2025] rounded-t-[18px] p-4 flex flex-col gap-1 animate-sheet">
                 {NAV_ITEMS.filter(([id]) => !['kalendar', 'zapsat', 'moje'].includes(id)).map(([id, label]) => (
                   <React.Fragment key={id}>
                   {id === NAV_ADMIN[0]?.[0] && <span className="mx-3 my-1.5 border-t border-white/[0.06]" aria-hidden />}
