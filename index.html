@@ -559,6 +559,10 @@
     // ── Značka stěny (Cyril 8. 11.): Lanovka = kolečko, Limit = čtvereček, Tělocvična = kosočtverec (dočasně).
     // Plná = obsazeno, obrys = volné místo. Stejná značka všude, kde se ukazuje stěna.
     const MARK_SHAPE = { yellow: 'circle', dark: 'square', green: 'diamond' };
+    // Podpis kódu appky (obsah <script type="text/babel">) — porovnává se se serverem; zkratka se ukazuje v patičce jako „verze"
+    const codeSig = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; };
+    const OWN_CODE_SIG = (() => { const el = document.querySelector('script[type="text/babel"]'); return el ? codeSig(el.textContent) : ''; })();
+    const APP_VERSION = (() => { const h = OWN_CODE_SIG.split(':')[1] || '0'; return ((+h) >>> 0).toString(16).padStart(8, '0').slice(-5); })();
     const HEX_SHAPE = { '#FFC83D': 'circle', '#E21074': 'square', '#4A86E8': 'diamond' };
     function VMark({ theme, hex, size = 10, outline, className = '', style, title }) {
       const h = hex || venueUi(theme).hex;
@@ -2918,7 +2922,9 @@
         return [...TEAM];
       });
       // Náhled: pohled, kdo jsem, správa — jen pro tohle zařízení (localStorage), do databáze nic
-      const [view, setView] = useState(() => { try { return localStorage.getItem('climbing-view') || 'zapsat'; } catch { return 'zapsat'; } });
+      // Plán týdne je skrytý; jen testy si ho zapnou (localStorage climbing-plan = 1), v appce na to nic nevede
+      const planOn = (() => { try { return localStorage.getItem('climbing-plan') === '1'; } catch { return false; } })();
+      const [view, setView] = useState(() => { try { const v = localStorage.getItem('climbing-view'); return !v || (v === 'tyden' && !planOn) ? 'kalendar' : v; } catch { return 'kalendar'; } });
       const [me, setMe] = useState(() => { try { return localStorage.getItem('climbing-me'); } catch { return null; } });
       const [admin, setAdmin] = useState(() => { try { return localStorage.getItem('climbing-admin') === '1'; } catch { return false; } });
       // kdo není Správa a má uloženou Rotaci (nebo z ní přepne), spadne na Kam se zapsat
@@ -2938,7 +2944,13 @@
       // nic se nezamyká, Firestore ani sync kalendáře se nemění. Výchozí podle toho, kdo jsi.
       // Stavění | Sundávání | Oboje (Cyril 8. 11.): kdo je na obou seznamech, má výchozí Oboje
       const roleFor = n => (!n ? 'stavba' : REMOVAL_TEAM.includes(n) && TEAM.includes(n) ? 'oboje' : REMOVAL_TEAM.includes(n) ? 'sund' : 'stavba');
-      const [role, setRole] = useState(() => { try { return localStorage.getItem('climbing-role') || roleFor(localStorage.getItem('climbing-me')); } catch { return 'stavba'; } });
+      // Čistý sundavač (Wenca, Áďa…) uvízlý v roli Stavění nevidí žádné sundávání ani sebe (Cyril 30. 11.: „venca… sebe vůbec nevidí").
+      // Uvíznout šlo přes odkazy, které roli natrvalo přepínaly na Stavění → při načtení se vrátí na Sundávání.
+      const [role, setRole] = useState(() => { try { const m = localStorage.getItem('climbing-me'), r = localStorage.getItem('climbing-role');
+        if (r === 'stavba' && roleFor(m) === 'sund') return 'sund';
+        return r || roleFor(m); } catch { return 'stavba'; } });
+      // Odkaz na stavění ze sundávání (a naopak) roli jen rozšíří na Oboje — nic z toho, co člověk dělá, nezmizí
+      const showRole = need => setRole(r => (r === need || r === 'oboje') ? r : 'oboje');
       React.useEffect(() => { try { localStorage.setItem('climbing-role', role); } catch {} }, [role]);
       const pickPerson = n => { setMe(n); setRole(roleFor(n)); setPickMe(false); };
       const showB = role !== 'sund', showS = role !== 'stavba';  // co je v pohledu vidět: stavění / sundávání
@@ -2984,6 +2996,8 @@
       const gridRef = React.useRef(null), popRef = React.useRef(null), hoverRef = React.useRef(null);
       const [pickMe, setPickMe] = useState(() => { try { return localStorage.getItem('climbing-me') === null; } catch { return false; } });
       React.useEffect(() => { try { localStorage.setItem('climbing-view', view); } catch {} }, [view]);
+      // skrytý pohled (Plán týdne) nebo pohled jen pro Správu u stavěče → Kalendář
+      React.useEffect(() => { if ((view === 'tyden' && !planOn) || (!admin && ['zavody', 'prehled', 'rotace'].includes(view))) setView('kalendar'); }, [view, admin]);
       React.useEffect(() => { try { if (me !== null) localStorage.setItem('climbing-me', me); } catch {} }, [me]);
       React.useEffect(() => { try { localStorage.setItem('climbing-admin', admin ? '1' : '0'); } catch {} }, [admin]);
       const [hostInput,  setHostInput]  = useState('');
@@ -3208,6 +3222,8 @@
       // bez posunu 16. 11. a flush přepsal _monSector 31 týdnů, než rotace z DB dorazila). Do té doby žádný zápis týdnů ani rotace.
       const [rotationReady, setRotationReady] = useState(false);
       const [newVersion, setNewVersion] = useState(false);   // na serveru je novější appka → tichý řádek s tlačítkem Obnovit
+      const [reloading, setReloading] = useState(false);     // „Je tu nová verze, obnovuji…"
+      const [versionChecked, setVersionChecked] = useState(false);   // do kontroly verze se nezapisuje
       // Rotace: seznam týdnů (per stěna), na kterých došlo k „Posun" → posouvá
       // index do CAL sekvence pro všechny následující týdny. Zdroj pravdy je
       // Firestore doc rotation/state; localStorage je cache pro offline/první render.
@@ -3483,19 +3499,19 @@
       // Persist rotationShifts do localStorage + Firestore
       React.useEffect(() => {
         try { localStorage.setItem('climbing-rotation', JSON.stringify(rotationShifts)); } catch {}
-        if (!firebaseReady || !rotationReady) return;   // rotaci z localStorage nikdy nezapisovat zpět do DB
+        if (!firebaseReady || !rotationReady || !versionChecked) return;   // rotaci z localStorage nikdy nezapisovat zpět do DB
         const t = setTimeout(() => {
           skipFirebaseRotation.current = true;
           db.collection('rotation').doc('state').set(rotationShifts).catch(() => {});
         }, 800);
         return () => clearTimeout(t);
-      }, [rotationShifts, firebaseReady, rotationReady]);
+      }, [rotationShifts, firebaseReady, rotationReady, versionChecked]);
 
       // ── Save to localStorage + Firestore when data changes ────────────────
       React.useEffect(() => {
         try { localStorage.setItem('climbing-setters', JSON.stringify(data)); } catch {}
         window.__appData = data; // debug: přístup z konzole
-        if (!firebaseReady || !rotationReady) return;   // odvozená pole (_monSector…) jen se skutečnou rotací z DB
+        if (!firebaseReady || !rotationReady || !versionChecked) return;   // odvozená pole (_monSector…) jen se skutečnou rotací z DB a s aktuální verzí
         // Sestaví a zapíše všechny týdny do Firestore
         function flushToFirestore(dataSnapshot) {
           Object.keys(dataSnapshot).forEach(weekId => {
@@ -3520,30 +3536,42 @@
           pendingFlushRef.current = null;
         }, 800);
         return () => clearTimeout(t);
-      }, [data, firebaseReady, rotationShifts, rotationReady]);
+      }, [data, firebaseReady, rotationShifts, rotationReady, versionChecked]);
 
-      // ── Nová verze / dlouho uspaná záložka (30. 11.) ──────────────────────
-      // Po návratu do popředí: když byla záložka schovaná přes 10 min nebo je na serveru jiná appka, stránka se obnoví
-      // (čerstvá data i kód; rozepsané se před schováním zapsalo). V popředí se nová verze jen ohlásí tichým řádkem.
+      // ── Verze appky (30. 11.: „Míví i Kuba vidí něco jiného" = staré verze) ──────────────────────
+      // Kód této stránky (obsah skriptu appky) se porovná s kódem na serveru — vždy s ?vcheck=čas a no-store (Pages mají cache 10 min).
+      // Při otevření: dokud kontrola nedoběhne (max 4 s), appka nic nezapisuje; když je na serveru jiný kód, hned se obnoví (s ?v=čas, ať nedostane
+      // starou stránku z cache) a k zápisu se stará verze vůbec nedostane. Po návratu do popředí totéž, navíc obnova po 10 min schování.
+      // Pojistka proti smyčce: nejvýš 2 obnovy za 5 min, pak jen tichý řádek s tlačítkem Obnovit.
       React.useEffect(() => {
-        if (window.PREVIEW_LIVE === false) return;   // náhled bez DB nehlídat
-        const sigOf = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; };
-        let base = null, hiddenAt = null;
+        if (window.PREVIEW_LIVE === false) { setVersionChecked(true); return; }   // náhled bez DB nehlídat
+        const t0 = setTimeout(() => setVersionChecked(true), 4000);   // server neodpovídá → nebrzdit práci
+        const reload = () => {
+          let log = []; try { log = JSON.parse(sessionStorage.getItem('climbing-reloads') || '[]').filter(x => Date.now() - x < 5 * 60 * 1000); } catch {}
+          if (log.length >= 2) { setNewVersion(true); setVersionChecked(true); return false; }
+          try { sessionStorage.setItem('climbing-reloads', JSON.stringify([...log, Date.now()])); } catch {}
+          setReloading(true);
+          const q = new URLSearchParams(location.search); q.set('v', Date.now());
+          setTimeout(() => location.replace(location.pathname + '?' + q.toString()), 600);   // ať je řádek „obnovuji…" chvíli vidět
+          return true;
+        };
         const check = () => fetch(location.pathname + '?vcheck=' + Date.now(), { cache: 'no-store' })
           .then(r => (r.ok ? r.text() : null)).then(t => {
-            if (!t || !/function App\(/.test(t)) return false;
-            const sg = sigOf(t); if (base == null) { base = sg; return false; }
-            if (sg !== base) { setNewVersion(true); return true; } return false;
+            const m = t && t.match(/<script type="text\/babel">([\s\S]*?)<\/script>/);
+            if (!m) return false;
+            if (codeSig(m[1]) !== OWN_CODE_SIG) { setNewVersion(true); return true; }
+            return false;
           }).catch(() => false);
-        check();
+        check().then(isNew => { clearTimeout(t0); if (!(isNew && reload())) setVersionChecked(true); });
+        let hiddenAt = null;
         const iv = setInterval(() => { if (document.visibilityState === 'visible') check(); }, 10 * 60 * 1000);
         const onVis = () => {
           if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
           const long = hiddenAt != null && Date.now() - hiddenAt > 10 * 60 * 1000; hiddenAt = null;
-          check().then(isNew => { if (isNew || long) location.reload(); });
+          check().then(isNew => { if (isNew || long) reload(); });
         };
         document.addEventListener('visibilitychange', onVis);
-        return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
+        return () => { clearTimeout(t0); clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
       }, []);
 
       // ── Save races to localStorage + Firestore ────────────────────────────
@@ -5129,10 +5157,15 @@
       const myBuilds = me ? builds.filter(b => b.setters.includes(me)) : [];
       const freeBuilds = builds.filter(b => b.free > 0);
       const openBuild = (i, target) => {
-        setRole('stavba'); goWeek(i, target);
+        showRole('stavba'); goWeek(i, target);
         if (!isDesk) setTimeout(() => document.getElementById(`col-${weekKey(addDays(getMonday(new Date()), i * 7))}-${target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
       };
-      const goWeek = (i, target, part = 'build') => { setOffset(i); setView('tyden'); if (isDesk && target) setDetail({ target, part, wk: i }); };
+      const goWeek = (i, target, part = 'build') => {
+        setOffset(i);
+        if (planOn) { setView('tyden'); if (isDesk && target) setDetail({ target, part, wk: i }); return; }   // testy: původní chování
+        if (['lanovka', 'limit', 'telocvicna'].includes(target)) { setPanelDay(false); setView('kalendar'); setPick({ kind: part === 'sund' ? 'sund' : 'build', i, target }); return; }
+        setView('mesic'); setTimeout(() => document.getElementById(`mw-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+      };
       // Volné místo: skok na týden a rovnou vybrané vlastní jméno → stačí ťuknout na slot (vzor Daylish)
       const claim = (i, target) => { goWeek(i, target); if (me && team.includes(me)) setSel(me);
         setTimeout(() => document.getElementById('tyden-board')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); };
@@ -5461,11 +5494,12 @@
             </div>
       );
       // Menu podle UX makety (navrh-v3/ux-navrh.html): hlavní je „Kam se zapsat", ostatní pohledy zůstávají se všemi funkcemi
-      const NAV_ITEMS = [
-        ['zapsat', 'Kam se zapsat'], ['moje', 'Moje'], ['tyden', 'Plán týdne'], ['mesic', 'Karty'], ['kalendar', 'Kalendář'],
-        // Rotace a roční plán (vč. Lanových profilů) jen pro Správu (Cyril 17. 11.: „rotace a roční plán uvidí jen správa")
-        ...(admin ? [['rotace', 'Rotace a roční plán']] : []), ['zavody', 'Závody a extra'], ['prehled', 'Přehled'],
-      ];
+      // Zeštíhlené menu (Cyril 30. 11.: „nechat jenom kalendář, karty, moje, kam se zapsat… plán týdne schovat"):
+      // pro všechny Kalendář (hlavní), Kam se zapsat, Moje, Karty; Správa navíc pod čarou Závody a extra, Přehled, Rotace.
+      // Plán týdne zůstává v kódu, jen se do něj nedá dostat (VIEWS_SKRYTE).
+      const NAV_MAIN = [['kalendar', 'Kalendář'], ['zapsat', 'Kam se zapsat'], ['moje', 'Moje'], ['mesic', 'Karty']];
+      const NAV_ADMIN = admin ? [['zavody', 'Závody a extra'], ['prehled', 'Přehled'], ['rotace', 'Rotace a roční plán']] : [];
+      const NAV_ITEMS = [...NAV_MAIN, ...NAV_ADMIN];
       const slotView = view === 'tyden' || view === 'mesic';
       const freeLabel = n => `${n} ${n === 1 ? 'volné' : n < 5 ? 'volná' : 'volných'}`;
       const BuildRow = ({ b, compact, free }) => (
@@ -6008,7 +6042,7 @@
           return (
             <>
               <Vis big hex={venueUi(o.theme).hex} left={`Sundává se · ${o.wall}`} right={<span className="text-[11px] px-2 py-0.5 rounded-full bg-black/25">{dShort(o.date)} {dm(o.date)}</span>} title={o.sector} />
-              <Grp t="Co a proč">{o.lanoProfile && <Li><span className="flex-1">Sundává se i lano: <b className="font-semibold">{o.lanoProfile}</b></span></Li>}{b ? <Li onClick={() => { setRole('stavba'); openB(b); }}><span className="flex-1">Sundává se kvůli stavění {dShort(b.date)} {dm(b.date)} · {filled}/{b.total} stavěčů</span><span className="text-brand-muted">→</span></Li>
+              <Grp t="Co a proč">{o.lanoProfile && <Li><span className="flex-1">Sundává se i lano: <b className="font-semibold">{o.lanoProfile}</b></span></Li>}{b ? <Li onClick={() => { showRole('stavba'); openB(b); }}><span className="flex-1">Sundává se kvůli stavění {dShort(b.date)} {dm(b.date)} · {filled}/{b.total} stavěčů</span><span className="text-brand-muted">→</span></Li>
                 : <Li empty>Navazující stavění není.</Li>}</Grp>
               <Grp t={`Sundavači · ${o.names.length}`}><div className="flex flex-col">
                 {o.names.map(n => <Li key={n}><Av n={n} />{n}{(admin || n === me) && <button onClick={() => o.v.toggleSundavac(o.session, n)} className="ml-auto text-[13px] text-brand-muted hover:text-bad">{admin ? 'Odebrat' : 'Odhlásit se'}</button>}</Li>)}
@@ -6089,7 +6123,7 @@
                 ? <Li empty>Lano posunuté — tento týden se nestaví<button onClick={() => b.v.undoLanoShift()} className="ml-auto text-[13px] text-brand-muted hover:text-brand-text">Vrátit posun lana</button></Li>
                 : <Li empty>{hasLanoBuild(b.v.monday) ? 'Lano tento týden bez místa' : 'Lano se tento týden nestaví'}<button onClick={() => b.v.setLanoCapacity(1)} className="ml-auto text-[13px] text-brand-muted hover:text-brand-text">{hasLanoBuild(b.v.monday) ? '+ vrátit místo' : '+ přidat lano'}</button></Li>}</Grp>
             )}
-            {rem && <Grp t="Den předem"><Li onClick={() => { setRole('sund'); openS(rem); }}><span className="flex-1">Sundávání {dShort(rem.date)} {dm(rem.date)} · {sundWord(rem.names.length)}, mytí {rem.myti ? '1/1' : '0/1'}</span><span className="text-brand-muted">→</span></Li></Grp>}
+            {rem && <Grp t="Den předem"><Li onClick={() => { showRole('sund'); openS(rem); }}><span className="flex-1">Sundávání {dShort(rem.date)} {dm(rem.date)} · {sundWord(rem.names.length)}, mytí {rem.myti ? '1/1' : '0/1'}</span><span className="text-brand-muted">→</span></Li></Grp>}
             {admin && b.free > 0 && <Grp t="Přidat stavěče"><div className="flex flex-wrap gap-1.5">{cand.map(n => <button key={n} onClick={() => addTo(b, n)} className={`${NAME_BTN} px-3 rounded-ctl bg-brand-surface text-brand-muted text-sm hover:text-brand-text hover:bg-brand-surface-2`}>{n}</button>)}
               {/* host jen na toto místo (do týmu se neuloží) — stejné jako u závodů v Kalendáři */}
               {hostDraft == null
@@ -6176,7 +6210,7 @@
       const openInPlan = (iso, fallback, isRepl) => {
         const i = weekOff(iso), v = i === offset ? curView : buildWeekView(i);
         const t = v.monReplacement && isRepl(v.monReplacement) ? 'lanovka' : v.wedReplacement && isRepl(v.wedReplacement) ? 'limit' : fallback;
-        setRole('stavba'); goWeek(i, t);
+        showRole('stavba'); goWeek(i, t);
       };
       const raceGroups = (() => {
         const list = Object.values(races || {}).filter(r => r?.date).sort((a, b) => a.date.localeCompare(b.date));
@@ -6563,14 +6597,17 @@
             </p>
             {!zView && view !== 'prehled' && view !== 'zavody' && <div className="px-1 pb-3"><RoleSeg /></div>}
             <nav className="flex flex-col">
-              {NAV_ITEMS.map(([id, label]) => (
-                <button key={id} onClick={() => setView(id)}
+              {NAV_ITEMS.map(([id, label], k) => (
+                <React.Fragment key={id}>
+                {k === NAV_MAIN.length && <span className="mx-2.5 my-2 border-t border-white/[0.06]" aria-hidden />}
+                <button onClick={() => setView(id)}
                   className={`text-left px-2.5 py-[7px] text-sm transition-colors border-l-2 flex items-baseline justify-between gap-2
                     ${view === id ? 'text-brand-text font-semibold border-brand-accent' : 'text-brand-muted border-transparent hover:text-brand-text'}`}>
                   {label}
                   {id === 'zapsat' && zFree > 0 && <span className="text-xs font-semibold text-brand-accent-lite" title="Počet řádků v Tady chybí lidi (stavění + sundávání)">{role === 'oboje' ? `${needB.length} + ${needS.length}` : zFree}</span>}
                   {id === 'moje' && me && <span className="text-xs font-normal text-brand-muted">{(showB ? myBuilds.length : 0) + (showS ? mySunds.length : 0)}</span>}
                 </button>
+                </React.Fragment>
               ))}
             </nav>
             {me !== null && !zView && (() => {
@@ -6692,6 +6729,7 @@
                   ))}
                 </div>}
               </div>
+              <p className="px-1.5 pt-2 text-[10px] text-brand-muted/70 tnum" data-app-version title="Verze appky — kdo má jinou, má starou stránku">verze {APP_VERSION}</p>
             </div>
           </aside>
 
@@ -6758,7 +6796,12 @@
 
           <main className={`pb-[calc(var(--strip-h,0px)+6rem)] lg:pb-12 space-y-5 ${zView || view === 'zavody' || view === 'prehled' ? '' : 'px-4 lg:px-0 py-5 lg:py-0'} ${zView || view === 'zavody' || view === 'prehled' || (view === 'tyden' && isDesk) ? '' : 'lg:px-8 lg:py-5'} ${zView || view === 'zavody' || view === 'prehled' ? '' : 'lg:max-w-[90rem] lg:mx-auto'}`}>
             {/* Nová verze appky: tichý řádek s malinovou čárou (decentní proužky) */}
-            {newVersion && (
+            {reloading && (
+              <section data-reloading className={zView ? 'max-w-[64rem] mx-auto px-4 lg:px-9 pt-5' : 'px-4 lg:px-9 pt-5 max-w-[64rem]'}>
+                <div className="border-l-2 border-brand-accent pl-3 py-1 text-sm text-brand-text">Je tu nová verze appky, obnovuji…</div>
+              </section>
+            )}
+            {newVersion && !reloading && (
               <section data-new-version className={zView ? 'max-w-[64rem] mx-auto px-4 lg:px-9 pt-5' : view === 'tyden' && isDesk ? 'px-6 pt-5 max-w-[64rem]' : 'px-4 lg:px-9 pt-5 max-w-[64rem]'}>
                 <div className="border-l-2 border-brand-accent pl-3 py-1 flex items-center gap-3 text-sm">
                   <span className="flex-1 min-w-0 text-brand-text">Je tu nová verze appky.<span className="text-brand-muted"> Obnov stránku, ať pracuješ s aktuálními daty.</span></span>
@@ -6890,6 +6933,11 @@
             {/* ── Kalendář ── */}
             {view === 'kalendar' && (
               <div>
+              {/* Obsazenost dopředu (dřív jen v Plánu týdne, ten je od 30. 11. skrytý): klik otevře detail vpravo */}
+              {isDesk && <section data-kal-occ className="mb-6">
+                <div className="flex items-baseline justify-between mb-3"><h2 className="text-[15px] font-medium">Obsazenost dopředu</h2><span className="text-[13px] text-brand-muted">klik otevře detail</span></div>
+                <Occ compact={showS && showB} onCell={b => openB(b)} onSund={x => openS(x)} />
+              </section>}
               <div className="space-y-6">
                 {Array.from({ length: kalCount }, (_, i) => (
                   <MonthCalendar key={i} data={data} role={role} stickyTop={hdrH} me={me} picked={pick} dayTags={dayTags} compact={!isDesk}
@@ -6948,8 +6996,8 @@
 
           {/* ── Telefon: spodní navigace ── */}
           <nav className="lg:hidden fixed inset-x-0 bottom-[var(--strip-h,0px)] z-40 bg-[#17181C] border-t border-white/5 grid grid-cols-4">
-            {[['zapsat', 'Zapsat'], ['moje', 'Moje'], ['tyden', 'Plán'], ['vic', 'Víc']].map(([id, label]) => {
-              const on = id === 'vic' ? (moreOpen || !['zapsat', 'moje', 'tyden'].includes(view)) : view === id;
+            {[['kalendar', 'Kalendář'], ['zapsat', 'Zapsat'], ['moje', 'Moje'], ['vic', 'Víc']].map(([id, label]) => {
+              const on = id === 'vic' ? (moreOpen || !['kalendar', 'zapsat', 'moje'].includes(view)) : view === id;
               return (
                 <button key={id} onClick={() => { if (id === 'vic') setMoreOpen(o => !o); else { setView(id); setMoreOpen(false); setPick(null); window.scrollTo(0, 0); } }}
                   className={`pt-2.5 pb-3.5 text-xs ${on ? 'text-brand-text font-semibold' : 'text-brand-muted'}`}>{label}</button>
@@ -6960,11 +7008,15 @@
             <div className="fixed inset-0 z-[35] bg-black/50" onClick={() => setMoreOpen(false)}>
               <div role="dialog" aria-label="Další" onClick={e => e.stopPropagation()}
                 className="absolute inset-x-0 bottom-[calc(var(--strip-h,0px)+3.25rem)] bg-[#1F2025] rounded-t-[18px] p-4 flex flex-col gap-1 animate-sheet">
-                {NAV_ITEMS.filter(([id]) => !['zapsat', 'moje', 'tyden'].includes(id)).map(([id, label]) => (
-                  <button key={id} onClick={() => { setView(id); setMoreOpen(false); window.scrollTo(0, 0); }}
+                {NAV_ITEMS.filter(([id]) => !['kalendar', 'zapsat', 'moje'].includes(id)).map(([id, label]) => (
+                  <React.Fragment key={id}>
+                  {id === NAV_ADMIN[0]?.[0] && <span className="mx-3 my-1.5 border-t border-white/[0.06]" aria-hidden />}
+                  <button onClick={() => { setView(id); setMoreOpen(false); window.scrollTo(0, 0); }}
                     className={`text-left px-3 py-3 rounded-ctl text-[15px] ${view === id ? 'bg-brand-surface text-brand-text' : 'text-brand-muted'}`}>{label}</button>
+                  </React.Fragment>
                 ))}
                 <div className="pt-3 mt-2 border-t border-white/5"><RoleSeg /></div>
+                <p className="px-3 pt-2 text-[11px] text-brand-muted/70 tnum" data-app-version>verze {APP_VERSION}</p>
               </div>
             </div>
           )}
