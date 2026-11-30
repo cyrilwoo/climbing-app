@@ -3109,7 +3109,7 @@
       });
       React.useEffect(() => {
         if (view !== 'tyden') return;
-        let lastY = window.scrollY, userAt = 0;
+        let lastY = window.scrollY, userAt = 0, prependT = null;
         // týden přepíná jen rolování člověkem (kolečko, dotyk, klávesy, posuvník) — ne odrolování k prvku (scrollIntoView, focus)
         const mark = () => { userAt = Date.now(); };
         const onDown = e => { if (e.target === document.documentElement || e.clientX > window.innerWidth - 18) mark(); };  // tažení posuvníku
@@ -3117,14 +3117,21 @@
         const onScroll = () => {
           const y = window.scrollY; tUp.current = y < lastY; lastY = y;
           if (Date.now() - userAt > 1200) return;
-          // nahoru se dočítá jen při rolování nahoru (jinak by se při otevření hned přidaly minulé týdny)
-          if (tUp.current && tLock.current == null && !tAnchor.current && tydenTopRef.current && tydenTopRef.current.getBoundingClientRect().top > -400)
-            setTList(l => {
-              if (!l || l.from <= tFirst) return l;
-              const el = document.querySelector(`[data-wk="${tOff.current}"]`);
-              if (el) tAnchor.current = { i: tOff.current, top: el.getBoundingClientRect().top };
-              return { ...l, from: Math.max(tFirst, l.from - 4) };
-            });
+          // nahoru se dočítá jen při rolování nahoru (jinak by se při otevření hned přidaly minulé týdny).
+          // Až když rolování na chvíli ustane (Cyril 30. 11.: „když jdu zpátky… zamrzne, zatřese se a nic se nestane"):
+          // přidání týdnů nad výřez + dorovnání polohy (scrollBy) uprostřed setrvačného rolování v Safari rolování zastaví a cukne.
+          if (tUp.current && tydenTopRef.current && tydenTopRef.current.getBoundingClientRect().top > -1600) {
+            clearTimeout(prependT);
+            prependT = setTimeout(() => {
+              if (tLock.current != null || tAnchor.current || !tydenTopRef.current || tydenTopRef.current.getBoundingClientRect().top < -1600) return;
+              setTList(l => {
+                if (!l || l.from <= tFirst) return l;
+                const el = document.querySelector(`[data-wk="${tOff.current}"]`);
+                if (el) tAnchor.current = { i: tOff.current, top: el.getBoundingClientRect().top };
+                return { ...l, from: Math.max(tFirst, l.from - 4) };
+              });
+            }, 220);
+          }
           if (tLock.current != null) return;   // probíhá odrolování na týden (šipky, Dnes, Obsazenost); zámek pustí časovač
           // na telefonu je horní lišta vysoká → rozhoduje pruh o kus níž (třetina zbylého výřezu), ať se týden nepřepne od pár pixelů
           const line = window.innerWidth < 1024 ? tLine() + (window.innerHeight - tLine()) * 0.3 : tLine();
@@ -3136,15 +3143,16 @@
             const r = document.querySelector(`[data-wk="${tOff.current}"]`)?.getBoundingClientRect();
             if (r && r.bottom > line + 80 && r.top < window.innerHeight) return;
           }
-          // na telefonu se pod aktuální týden stěhuje lišta Stavěčů → týden nahoře musí zůstat na místě
+          // na telefonu se pod aktuální týden stěhuje lišta Stavěčů → týden nahoře musí zůstat na místě.
+          // Na Macu nic nestěhuje → žádné dorovnání (scrollBy během rolování v Safari zastaví setrvačnost a Obsazenost „zamrzne")
           const ael = document.querySelector(`[data-wk="${act}"]`);
-          if (ael) tAnchor.current = { i: act, top: ael.getBoundingClientRect().top };
+          if (ael && window.innerWidth < 1024) tAnchor.current = { i: act, top: ael.getBoundingClientRect().top };
           tFromScroll.current = true; setOffset(act);
         };
         window.addEventListener('scroll', onScroll, { passive: true });
         ['wheel', 'touchmove'].forEach(t => window.addEventListener(t, mark, { passive: true }));
         window.addEventListener('mousedown', onDown); window.addEventListener('keydown', onKey);
-        return () => { window.removeEventListener('scroll', onScroll); ['wheel', 'touchmove'].forEach(t => window.removeEventListener(t, mark));
+        return () => { clearTimeout(prependT); window.removeEventListener('scroll', onScroll); ['wheel', 'touchmove'].forEach(t => window.removeEventListener(t, mark));
           window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey); };
       }, [view]);
       React.useEffect(() => { if (view === 'tyden') setTList({ from: offset, to: offset + 8 }); else setTList(null); }, [view]);
@@ -3196,6 +3204,10 @@
         try { localStorage.setItem('climbing-month-open', monthOpen ? '1' : '0'); } catch {}
       }, [monthOpen]);
       const [firebaseReady, setFirebaseReady] = useState(false);
+      // Rotace musí přijít z DB dřív, než se cokoli zapíše (30. 11.: Vaškova záložka vzala rotaci z localStorage
+      // bez posunu 16. 11. a flush přepsal _monSector 31 týdnů, než rotace z DB dorazila). Do té doby žádný zápis týdnů ani rotace.
+      const [rotationReady, setRotationReady] = useState(false);
+      const [newVersion, setNewVersion] = useState(false);   // na serveru je novější appka → tichý řádek s tlačítkem Obnovit
       // Rotace: seznam týdnů (per stěna), na kterých došlo k „Posun" → posouvá
       // index do CAL sekvence pro všechny následující týdny. Zdroj pravdy je
       // Firestore doc rotation/state; localStorage je cache pro offline/první render.
@@ -3444,6 +3456,7 @@
             const d = doc.data();
             if (Array.isArray(d?.lanovka) && Array.isArray(d?.limit)) {
               setRotationShifts({ lanovka: d.lanovka, limit: d.limit });
+              setRotationReady(true);
               return;
             }
           }
@@ -3451,7 +3464,8 @@
           skipFirebaseRotation.current = true;
           db.collection('rotation').doc('state').set(ROTATION_SEED).catch(() => {});
           setRotationShifts(ROTATION_SEED);
-        }).catch(() => {});
+          setRotationReady(true);
+        }).catch(() => { setRotationReady(true); });   // offline: nebrzdit zápis úprav (chování jako dřív)
 
         const unsubRot = db.collection('rotation').doc('state').onSnapshot(doc => {
           if (skipFirebaseRotation.current) { skipFirebaseRotation.current = false; return; }
@@ -3460,6 +3474,7 @@
           if (!Array.isArray(d?.lanovka) || !Array.isArray(d?.limit)) return;
           const next = { lanovka: d.lanovka, limit: d.limit };
           setRotationShifts(prev => JSON.stringify(prev) !== JSON.stringify(next) ? next : prev);
+          setRotationReady(true);
         });
 
         return () => { unsub(); unsubR(); unsubE(); unsubT(); unsubRot(); };
@@ -3468,19 +3483,19 @@
       // Persist rotationShifts do localStorage + Firestore
       React.useEffect(() => {
         try { localStorage.setItem('climbing-rotation', JSON.stringify(rotationShifts)); } catch {}
-        if (!firebaseReady) return;
+        if (!firebaseReady || !rotationReady) return;   // rotaci z localStorage nikdy nezapisovat zpět do DB
         const t = setTimeout(() => {
           skipFirebaseRotation.current = true;
           db.collection('rotation').doc('state').set(rotationShifts).catch(() => {});
         }, 800);
         return () => clearTimeout(t);
-      }, [rotationShifts, firebaseReady]);
+      }, [rotationShifts, firebaseReady, rotationReady]);
 
       // ── Save to localStorage + Firestore when data changes ────────────────
       React.useEffect(() => {
         try { localStorage.setItem('climbing-setters', JSON.stringify(data)); } catch {}
         window.__appData = data; // debug: přístup z konzole
-        if (!firebaseReady) return;
+        if (!firebaseReady || !rotationReady) return;   // odvozená pole (_monSector…) jen se skutečnou rotací z DB
         // Sestaví a zapíše všechny týdny do Firestore
         function flushToFirestore(dataSnapshot) {
           Object.keys(dataSnapshot).forEach(weekId => {
@@ -3505,7 +3520,31 @@
           pendingFlushRef.current = null;
         }, 800);
         return () => clearTimeout(t);
-      }, [data, firebaseReady, rotationShifts]);
+      }, [data, firebaseReady, rotationShifts, rotationReady]);
+
+      // ── Nová verze / dlouho uspaná záložka (30. 11.) ──────────────────────
+      // Po návratu do popředí: když byla záložka schovaná přes 10 min nebo je na serveru jiná appka, stránka se obnoví
+      // (čerstvá data i kód; rozepsané se před schováním zapsalo). V popředí se nová verze jen ohlásí tichým řádkem.
+      React.useEffect(() => {
+        if (window.PREVIEW_LIVE === false) return;   // náhled bez DB nehlídat
+        const sigOf = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; };
+        let base = null, hiddenAt = null;
+        const check = () => fetch(location.pathname + '?vcheck=' + Date.now(), { cache: 'no-store' })
+          .then(r => (r.ok ? r.text() : null)).then(t => {
+            if (!t || !/function App\(/.test(t)) return false;
+            const sg = sigOf(t); if (base == null) { base = sg; return false; }
+            if (sg !== base) { setNewVersion(true); return true; } return false;
+          }).catch(() => false);
+        check();
+        const iv = setInterval(() => { if (document.visibilityState === 'visible') check(); }, 10 * 60 * 1000);
+        const onVis = () => {
+          if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+          const long = hiddenAt != null && Date.now() - hiddenAt > 10 * 60 * 1000; hiddenAt = null;
+          check().then(isNew => { if (isNew || long) location.reload(); });
+        };
+        document.addEventListener('visibilitychange', onVis);
+        return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
+      }, []);
 
       // ── Save races to localStorage + Firestore ────────────────────────────
       React.useEffect(() => {
@@ -6718,6 +6757,15 @@
           )}
 
           <main className={`pb-[calc(var(--strip-h,0px)+6rem)] lg:pb-12 space-y-5 ${zView || view === 'zavody' || view === 'prehled' ? '' : 'px-4 lg:px-0 py-5 lg:py-0'} ${zView || view === 'zavody' || view === 'prehled' || (view === 'tyden' && isDesk) ? '' : 'lg:px-8 lg:py-5'} ${zView || view === 'zavody' || view === 'prehled' ? '' : 'lg:max-w-[90rem] lg:mx-auto'}`}>
+            {/* Nová verze appky: tichý řádek s malinovou čárou (decentní proužky) */}
+            {newVersion && (
+              <section data-new-version className={zView ? 'max-w-[64rem] mx-auto px-4 lg:px-9 pt-5' : view === 'tyden' && isDesk ? 'px-6 pt-5 max-w-[64rem]' : 'px-4 lg:px-9 pt-5 max-w-[64rem]'}>
+                <div className="border-l-2 border-brand-accent pl-3 py-1 flex items-center gap-3 text-sm">
+                  <span className="flex-1 min-w-0 text-brand-text">Je tu nová verze appky.<span className="text-brand-muted"> Obnov stránku, ať pracuješ s aktuálními daty.</span></span>
+                  <button onClick={() => location.reload()} className="shrink-0 text-[13px] text-brand-accent-lite hover:text-brand-text font-semibold">Obnovit</button>
+                </div>
+              </section>
+            )}
             {/* Upozornění na změny od Správy: tichý řádek s malinovou čárou (decentní proužky), víc změn se seskupí */}
             {myNotices.length > 0 && (
               <section id="zmeny" aria-label="Změny" className={zView ? 'max-w-[64rem] mx-auto px-4 lg:px-9 pt-5' : view === 'tyden' && isDesk ? 'px-6 pt-5 max-w-[64rem]' : view === 'zavody' || view === 'prehled' ? 'px-4 lg:px-9 pt-5 max-w-[64rem]' : 'max-w-[64rem]'}>
