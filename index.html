@@ -6995,19 +6995,22 @@
           {slotView && !isDesk && view !== 'tyden' && admin && renderPhonePool()}
 
           {/* ── Telefon: spodní navigace ── */}
-          <nav className="lg:hidden fixed inset-x-0 bottom-[var(--strip-h,0px)] z-40 bg-[#17181C] border-t border-white/5 grid grid-cols-4">
+          {/* segmentový přepínač jako Stavění / Sundávání / Oboje (Cyril 30. 11.: „proč tam nejsou hezké přepínače v butonech") */}
+          <nav className="lg:hidden fixed inset-x-0 bottom-[var(--strip-h,0px)] z-40 bg-[#17181C] border-t border-white/5 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-ctl bg-white/[0.03]" role="group" aria-label="Menu">
             {[['kalendar', 'Kalendář'], ['zapsat', 'Zapsat'], ['moje', 'Moje'], ['vic', 'Víc']].map(([id, label]) => {
               const on = id === 'vic' ? (moreOpen || !['kalendar', 'zapsat', 'moje'].includes(view)) : view === id && !moreOpen;
               return (
-                <button key={id} onClick={() => { if (id === 'vic') setMoreOpen(o => !o); else { setView(id); setMoreOpen(false); setPick(null); window.scrollTo(0, 0); } }}
-                  className={`min-h-[64px] py-3 text-[16px] border-t-2 ${on ? 'text-brand-text font-semibold border-brand-accent' : 'text-brand-muted border-transparent'}`}>{label}</button>
+                <button key={id} onClick={() => { if (id === 'vic') setMoreOpen(o => !o); else { setView(id); setMoreOpen(false); setPick(null); window.scrollTo(0, 0); } }} aria-pressed={on}
+                  className={`min-h-[52px] px-1 rounded-ctl text-[16px] whitespace-nowrap transition-colors ${on ? 'bg-brand-surface-2 text-brand-text font-semibold ring-1 ring-inset ring-brand-accent/70' : 'text-brand-muted'}`}>{label}</button>
               );
             })}
+            </div>
           </nav>
           {moreOpen && !isDesk && (
             <div className="fixed inset-0 z-[35] bg-black/50" onClick={() => setMoreOpen(false)}>
               <div role="dialog" aria-label="Další" onClick={e => e.stopPropagation()}
-                className="absolute inset-x-0 bottom-[calc(var(--strip-h,0px)+4rem)] bg-[#1F2025] rounded-t-[18px] p-4 flex flex-col gap-1 animate-sheet">
+                className="absolute inset-x-0 bottom-[calc(var(--strip-h,0px)+4.75rem)] bg-[#1F2025] rounded-t-[18px] p-4 flex flex-col gap-1 animate-sheet">
                 {NAV_ITEMS.filter(([id]) => !['kalendar', 'zapsat', 'moje'].includes(id)).map(([id, label]) => (
                   <React.Fragment key={id}>
                   {id === NAV_ADMIN[0]?.[0] && <span className="mx-3 my-1.5 border-t border-white/[0.06]" aria-hidden />}
