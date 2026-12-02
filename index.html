@@ -3986,7 +3986,7 @@
         const lanoNext = (() => { const k = Object.keys(lanoMap).filter(k => k > key && !lanoMap[k].cancelled).sort()[0]; return k ? lanoTDate(k) : null; })();
         const lanoLeft = lanoMv?.to ? [week.mondayLano, week.mondayLanoSundavac].filter(Boolean) : [];
         const lanoOffTxt = !CAL[key]?.mon?.sector ? null : lanoMv?.to ? `Lano přesunuté na ${dayTxt(lanoTDate(lanoMv.to))}${lanoLeft.length
-            ? ` · ${lanoLeft.includes(me) ? 'tvůj zápis' : `zápis (${lanoLeft.join(', ')})`} tu padl, po Vrátit platí zase` : ''}`
+            ? ` · ${lanoLeft.includes(me) ? 'tvůj zápis' : `zápis (${lanoLeft.join(', ')})`} tu padl${admin ? ', po Vrátit platí zase' : ''}` : ''}`
           : week.monLanoCancelled === true ? 'Lano tento týden zrušené' : lanoShifted(monday) ? 'Lano posunuté na další lano — tento týden se nestaví' : null;
         // [podmínka, akce, ikona, popis, doplněk] — stejný tvar jako thuActions (Tělocvična)
         const lanoActions = [[canMoveLano(-1), () => moveLano(-1), '←', 'O týden dřív', `na ${fmt(lanoTDate(lanoTk(-1)))}`],
@@ -6153,6 +6153,7 @@
                 {!o.lanoSund && (admin ? <div className="flex flex-wrap gap-1.5 mt-1">{LANO_SUND_TEAM.map(n => <button key={n} onClick={() => o.v.toggleLanoSund(n)} className={`${NAME_BTN} px-3 rounded-ctl bg-brand-surface text-brand-muted text-sm hover:text-brand-text hover:bg-brand-surface-2`}>{n}</button>)}</div>
                   : LANO_SUND_TEAM.includes(me) && <button onClick={() => o.v.toggleLanoSund(me)} className="mt-1 py-3 rounded-ctl bg-brand-surface-2 text-brand-text font-bold">Sundat lano</button>)}
               </div></Grp>}
+              {o.lanoSund === undefined && o.v?.lanoMv?.to && o.v?.lanoOffTxt && <Grp t="Sundat lano"><Li empty>{o.v.lanoOffTxt}</Li></Grp>}
               <Grp t={`Mytí chytů · ${o.myti ? 1 : 0}/1`}><div className="flex flex-col">
                 {o.myti ? <Li><Av n={o.myti} />{o.myti}{(admin || o.myti === me) && <button onClick={() => o.v.toggleMyti(o.session, o.myti)} className="ml-auto text-[13px] text-brand-muted hover:text-bad">{admin ? 'Odebrat' : 'Odhlásit se'}</button>}</Li> : <Li empty>Volné místo</Li>}
                 {admin && !o.myti && <div className="flex flex-wrap gap-1.5 mt-1">{['Terezka', 'Kuba D.'].map(n => <button key={n} onClick={() => o.v.toggleMyti(o.session, n)} className={`${NAME_BTN} px-3 rounded-ctl bg-brand-surface text-brand-muted text-sm hover:text-brand-text hover:bg-brand-surface-2`}>{n}</button>)}</div>}
@@ -6219,7 +6220,8 @@
                 : <Li empty>Volné místo na lano{admin && <button onClick={() => b.v.setLanoCapacity(0)} title="Ubrat místo" className="ml-auto text-[13px] text-brand-muted hover:text-brand-text">✕ ubrat místo</button>}</Li>}
                 {admin && !b.lanoName && <div className="flex flex-wrap gap-1.5 mt-1" aria-label="Lanař">{team.filter(n => n !== 'NEOBSADITELNÉ' && !b.setters.includes(n)).map(n => <button key={n} onClick={() => b.v.assign(n, 'mondayLano', 0)} className={`${NAME_BTN} px-3 rounded-ctl bg-brand-surface text-brand-muted text-sm hover:text-brand-text hover:bg-brand-surface-2`}>{n}</button>)}</div>}</Grp>
             )}
-            {admin && b.session === 'monday' && b.lanoName === undefined && (
+            {/* přesunuté lano: tichou poznámku vidí i lanař / stavěč (Cyril 2. 12.: „ať ji vidí i lanař") */}
+            {b.session === 'monday' && b.lanoName === undefined && (admin || b.v.lanoMv?.to) && (
               <Grp t="Lano">{b.v.lanoOffTxt
                 ? <><Li empty>{b.v.lanoOffTxt}</Li>{renderLanoActions(b.v, { cls: 'mt-1' })}</>
                 : <Li empty>{hasLanoBuild(b.v.monday) ? 'Lano tento týden bez místa' : 'Lano se tento týden nestaví'}<button onClick={() => b.v.setLanoCapacity(1)} className="ml-auto text-[13px] text-brand-muted hover:text-brand-text">{hasLanoBuild(b.v.monday) ? '+ vrátit místo' : '+ přidat lano'}</button></Li>}</Grp>
