@@ -1251,8 +1251,9 @@
     // Posun jen lana (settings/lano.shifts): ten týden se lano nestaví, profil jde na další lano. Přebíjí i přidané lano.
     const lanoShifted = monday => (LANO_CFG.shifts || []).includes(weekKey(getMonday(monday)));
     // Akce lana ve Správě (Cyril 2. 12.: „možnosti jako u bouldrových profilů, hlavně posunout o týden"). Nová nepovinná pole týdne:
-    //   monLanoMove { to: 'YYYY-MM-DD' } = lano se z tohoto týdne přesunulo do týdne `to` (tady se nestaví);
-    //   monLanoMove { from } = sem přesunuto z týdne `from` (staví se tady, i mimo rytmus 2-1; lanař a sundavač lana jdou s ním);
+    //   monLanoMove { to: 'YYYY-MM-DD' } = lano se z tohoto týdne přesunulo do týdne `to` (tady se nestaví; zapsaní tu zůstávají uložení, platí zase po Vrátit);
+    //   monLanoMove { from } = sem přesunuto z týdne `from` (staví se tady, i mimo rytmus 2-1). Přesouvá se JEN profil —
+    //   lidé nejdou s ním (Cyril 2. 12.: „lidi se posunovat nemůžou, mají směny"); lano tu dělá, kdo je tu zapsaný, jinak je volné.
     //   monLanoCancelled true = lano ten týden zrušené (profil propadne, fronta jde dál), lidé odložení v monLanoCancelledNames { lano, sund };
     //   monLanoProfile 'název' = jiný profil než podle fronty (vybraný profil se z fronty vyjme, ten původní jde na další lano).
     // Rytmus ostatních týdnů se nemění. Parita: sync_calendar.py lano_on.
@@ -3923,20 +3924,20 @@
         // o týden dřív / později: jen lano podle rozpisu (ne už přesunuté) a jen do týdne, kde Lanovka staví a lano tam není
         const canMoveLano = dir => { const tk = lanoTk(dir), tm = new Date(tk + 'T00:00:00'), tw = data[tk] || {}, c = CAL[tk]?.mon;
           return lanoHere && !lanoMv && !!(c && !c.isOff && c.sector) && tk >= (LANO_CFG.profilesFrom || LANO_CFG.start)
-            && !lanoOn(tm, tw) && !tw.monLanoMove && !tw.monLanoCancelled && !lanoShifted(tm) && !tw.mondayLano && !tw.mondayLanoSundavac; };
+            && !lanoOn(tm, tw) && !tw.monLanoMove && !tw.monLanoCancelled && !lanoShifted(tm); };
         function moveLano(dir) {
           if (!canMoveLano(dir)) return;
           const tk = lanoTk(dir), nd = lanoTDate(tk), lp = lanoP0;
-          if (!window.confirm(`Přesunout lano${lp ? ` (${lp.p.name})` : ''} z ${fmtFull(monDate)} na ${fmtFull(nd)}?\n\nProfil zůstává, lanař i sundavač lana jdou s ním. Bouldry a další termíny lana se nemění.`)) return;
+          const tw = data[tk] || {}, there = [tw.mondayLano, tw.mondayLanoSundavac].filter(Boolean);
+          if (!window.confirm(`Přesunout lano${lp ? ` (${lp.p.name})` : ''} z ${fmt(monDate)} na ${fmt(nd)}?\n\nPřesune se jen profil. Lanař a sundavač lana zůstávají zapsaní na ${fmt(monDate)}, ${there.length ? `na ${fmt(nd)} platí, kdo je tam zapsaný (${there.join(', ')})` : `na ${fmt(nd)} bude lano volné`}. Bouldry a další termíny lana se nemění.`)) return;
           logChange({ kind: 'shift', wk: key, target: 'lanovka', day: isoOf(monDate), until: isoOf(nd) > isoOf(monDate) ? isoOf(nd) : isoOf(monDate), lano: true, move: tk,
             names: [week.mondayLano, week.mondayLanoSundavac],
-            text: `Posunuto lano: ${lp ? lp.p.name + ' ' : ''}se přesouvá z ${dayTxt(monDate)} na ${dayTxt(nd)}. Tvůj zápis jde s ním.` });
+            text: `Lano se přesunulo na ${dayTxt(nd)}, tvůj zápis na ${dayTxt(monDate)} padl. Zapiš se znovu, pokud můžeš.` });
           setData(d => {
             const src = { ...(d[key] ?? initWeek(key)) }, dst = { ...(d[tk] ?? initWeek(tk)) };
             const prof = src.monLanoProfile || (lp ? lp.p.name : null);
-            dst.mondayLano = src.mondayLano ?? null; dst.mondayLanoSundavac = src.mondayLanoSundavac ?? null;
             dst.monLanoMove = { from: key, pin: src.monLanoProfile || null, prof }; dst.monLanoProfile = prof;
-            src.mondayLano = null; src.mondayLanoSundavac = null; src.monLanoMove = { to: tk }; if (src.monLanoProfile) src.monLanoProfile = null;
+            src.monLanoMove = { to: tk }; if (src.monLanoProfile) src.monLanoProfile = null;   // lidé zůstávají uložení na svém týdnu
             return { ...d, [key]: src, [tk]: dst };
           });
         }
@@ -3947,9 +3948,8 @@
           dropChanges(c => c.kind === 'shift' && c.wk === srcK && c.target === 'lanovka' && c.lano && c.move);
           setData(d => {
             const src = { ...(d[srcK] ?? initWeek(srcK)) }, dst = { ...(d[dstK] ?? initWeek(dstK)) };
-            src.mondayLano = dst.mondayLano ?? null; src.mondayLanoSundavac = dst.mondayLanoSundavac ?? null;
-            src.monLanoProfile = dst.monLanoMove?.pin ?? null; src.monLanoMove = null;
-            dst.mondayLano = null; dst.mondayLanoSundavac = null; dst.monLanoProfile = null; dst.monLanoMove = null;
+            src.monLanoProfile = dst.monLanoMove?.pin ?? null; src.monLanoMove = null;   // zápisy na obou týdnech zůstávají, jak jsou
+            dst.monLanoProfile = null; dst.monLanoMove = null;
             return { ...d, [srcK]: src, [dstK]: dst };
           });
         }
@@ -3984,7 +3984,9 @@
           setWeek(w => ({ ...w, monLanoProfile: w.monLanoMove?.prof ?? null }));
         }
         const lanoNext = (() => { const k = Object.keys(lanoMap).filter(k => k > key && !lanoMap[k].cancelled).sort()[0]; return k ? lanoTDate(k) : null; })();
-        const lanoOffTxt = !CAL[key]?.mon?.sector ? null : lanoMv?.to ? `Lano přesunuté na ${dayTxt(lanoTDate(lanoMv.to))}`
+        const lanoLeft = lanoMv?.to ? [week.mondayLano, week.mondayLanoSundavac].filter(Boolean) : [];
+        const lanoOffTxt = !CAL[key]?.mon?.sector ? null : lanoMv?.to ? `Lano přesunuté na ${dayTxt(lanoTDate(lanoMv.to))}${lanoLeft.length
+            ? ` · ${lanoLeft.includes(me) ? 'tvůj zápis' : `zápis (${lanoLeft.join(', ')})`} tu padl, po Vrátit platí zase` : ''}`
           : week.monLanoCancelled === true ? 'Lano tento týden zrušené' : lanoShifted(monday) ? 'Lano posunuté na další lano — tento týden se nestaví' : null;
         // [podmínka, akce, ikona, popis, doplněk] — stejný tvar jako thuActions (Tělocvična)
         const lanoActions = [[canMoveLano(-1), () => moveLano(-1), '←', 'O týden dřív', `na ${fmt(lanoTDate(lanoTk(-1)))}`],
@@ -4990,7 +4992,7 @@
             }
           }
           (wd.monday || []).forEach(s => tally(s, effectiveMon));
-          tallyLano(wd.mondayLano, effectiveMon);  // lano zvlášť
+          if (lanoOn(defaultMonDate, wd)) tallyLano(wd.mondayLano, effectiveMon);  // lano zvlášť; jen když se lano ten týden staví (přesunuté / posunuté ne)
           (wd.wednesday || []).forEach(s => tally(s, effectiveWed));
           const effectiveThu = wd.thuDateOverride ? new Date(wd.thuDateOverride + 'T12:00:00') : addDays(defaultMonDate, gymOffset(defaultMonDate));
           (wd.thursday || []).forEach(s => tally(s, effectiveThu));
@@ -5084,7 +5086,7 @@
           const effectiveWed = wd.wedDateOverride ? new Date(wd.wedDateOverride + 'T12:00:00') : addDays(defaultMonDate, limitOffset(defaultMonDate, effWedSector));
           const effectiveThu = wd.thuDateOverride ? new Date(wd.thuDateOverride + 'T12:00:00') : addDays(defaultMonDate, gymOffset(defaultMonDate));
           (wd.monday || []).forEach(n => pricti(n, effectiveMon, 'lanovka'));
-          pricti(wd.mondayLano, effectiveMon, 'lano');
+          if (lanoOn(defaultMonDate, wd)) pricti(wd.mondayLano, effectiveMon, 'lano');
           (wd.wednesday || []).forEach(n => pricti(n, effectiveWed, 'limit'));
           (wd.thursday || []).forEach(n => pricti(n, effectiveThu, 'telocvicna'));
         }
