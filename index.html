@@ -472,14 +472,21 @@
       let pending = [];
       Object.keys(CAL).sort().filter(wk => wk >= (cfg.profilesFrom || cfg.start)).forEach(wk => {
         const monday = new Date(wk + 'T00:00:00'), wd = data[wk] || {};
-        if (!lanoWeek(monday, wd)) return;   // lano má vlastní rytmus: posun/zrušení bouldrů ho neruší (Cyril 17. 11.)
+        // zrušené lano (Smazat) profil spotřebuje jako u bouldrů — fronta jde dál, nic se neposouvá
+        const cancelled = wd.monLanoCancelled === true && lanoWeek(monday, { ...wd, monLanoCancelled: null });
+        if (!cancelled && !lanoWeek(monday, wd)) return;   // lano má vlastní rytmus: posun/zrušení bouldrů ho neruší (Cyril 17. 11.)
         const em = effSector('mon', wk, data, shifts);
         while (pending.length < prof.length * 2) pending.push(...order);
+        const pin = wd.monLanoProfile ? prof.findIndex(p => p.name === wd.monLanoProfile) : -1;
+        if (pin >= 0) {   // Nahradit profil: vybraný se z fronty vyjme, původní zůstane na řadě pro další lano
+          const at = pending.indexOf(pin); if (at >= 0) pending.splice(at, 1);
+          out[wk] = { p: prof[pin], i: pin, swapped: false, replaced: true, cancelled }; return;
+        }
         const previs = !!(em && !em.isOff && em.sector && /převis/i.test(em.sector));
         const k = pending.findIndex(i => !(prof[i].notWithPrevis && previs));
         const at = k < 0 ? 0 : k;
         const i = pending.splice(at, 1)[0];
-        out[wk] = { p: prof[i], i, swapped: at > 0 };
+        out[wk] = cancelled ? { p: prof[i], i, swapped: at > 0, cancelled } : { p: prof[i], i, swapped: at > 0 };
       });
       return out;
     }
@@ -866,7 +873,7 @@
     function SessionCard({ session, day, date, theme, slots, lanoSlot, calInfo,
       sel, onSlotClick, onDragStartSlot, onDragOverSlot, onDropSlot,
       onLanoClick, onDragStartLano, onDropLano, onClear, onDateChange,
-      onShift, nextSector, weekMin, weekMax, baseDates, compact, slotCount, onCapacity, lanoRemoved, lanoDefault, onLanoCapacity, changeTag, lanoProfile, lanoP, lanoAlone, onLanoShift, lanoShiftedNow, onLanoUnshift }) {
+      onShift, nextSector, weekMin, weekMax, baseDates, compact, slotCount, onCapacity, lanoRemoved, lanoDefault, onLanoCapacity, changeTag, lanoProfile, lanoP, lanoAlone, lanoActs, lanoOff, lanoNote }) {
 
       const [editingDate, setEditingDate] = React.useState(false);
       const admin = React.useContext(AdminCtx);
@@ -1012,8 +1019,8 @@
             {lanoShown && (
               <div className="mt-3 pt-3 border-t border-white/10">
                 <div className="pb-1.5"><LanoHead sep={false} name={lanoP ? lanoP.p.name : (lanoProfile || '').split(' · ')[0]} lines={lanoP ? lanoP.p.lines : null} filled={!!lanoSlot} /></div>
-                {admin && onLanoShift && <p className="pb-1 text-right text-xs"><button onClick={onLanoShift} title="Lano se tento týden nestaví, profil přejde na další lano"
-                    className="text-brand-muted hover:text-brand-text whitespace-nowrap">Posunout lano</button></p>}
+                {lanoNote && <p className="mb-1.5 text-xs text-brand-muted border-l-2 border-brand-accent pl-2">{lanoNote}</p>}
+                {admin && lanoActs && <div className="pb-2">{lanoActs}</div>}
                 <Slot num="" name={lanoSlot} {...slotProps}
                   onClick={onLanoClick}
                   onDragStart={() => onDragStartLano && onDragStartLano(lanoSlot)}
@@ -1021,11 +1028,10 @@
                   onRemoveSlot={admin && onLanoCapacity ? () => onLanoCapacity(0) : undefined} />
               </div>
             )}
-            {lanoShiftedNow && calInfo != null && (
-              <p className="pt-3 text-xs text-brand-muted flex items-baseline gap-3">Lano posunuté — tento týden se nestaví
-                {admin && onLanoUnshift && <button onClick={onLanoUnshift} className="ml-auto text-brand-muted hover:text-brand-text whitespace-nowrap">Vrátit posun lana</button>}</p>
+            {lanoOff && calInfo != null && (
+              <div className="pt-3 text-xs text-brand-muted" data-lano-off><p>{lanoOff}</p>{admin && lanoActs && <div className="mt-2">{lanoActs}</div>}</div>
             )}
-            {lanoRemoved && !lanoShiftedNow && admin && onLanoCapacity && calInfo != null && !calInfo?.isOff && (
+            {lanoRemoved && !lanoOff && admin && onLanoCapacity && calInfo != null && !calInfo?.isOff && (
               <div className="pt-2 text-xs"><button onClick={() => onLanoCapacity(1)} className="text-brand-muted hover:text-brand-text">{lanoDefault ? '+ vrátit místo na lano' : '+ přidat lano'}</button></div>
             )}
 
@@ -1244,7 +1250,14 @@
     const capThu = wd => (capOk(wd?.thuSlotCount) ? wd.thuSlotCount : 2);
     // Posun jen lana (settings/lano.shifts): ten týden se lano nestaví, profil jde na další lano. Přebíjí i přidané lano.
     const lanoShifted = monday => (LANO_CFG.shifts || []).includes(weekKey(getMonday(monday)));
-    const lanoOn = (monday, wd) => (lanoShifted(monday) ? false : wd?.monLanoSlotCount === 1 ? true : wd?.monLanoSlotCount === 0 ? false : hasLanoBuild(monday));
+    // Akce lana ve Správě (Cyril 2. 12.: „možnosti jako u bouldrových profilů, hlavně posunout o týden"). Nová nepovinná pole týdne:
+    //   monLanoMove { to: 'YYYY-MM-DD' } = lano se z tohoto týdne přesunulo do týdne `to` (tady se nestaví);
+    //   monLanoMove { from } = sem přesunuto z týdne `from` (staví se tady, i mimo rytmus 2-1; lanař a sundavač lana jdou s ním);
+    //   monLanoCancelled true = lano ten týden zrušené (profil propadne, fronta jde dál), lidé odložení v monLanoCancelledNames { lano, sund };
+    //   monLanoProfile 'název' = jiný profil než podle fronty (vybraný profil se z fronty vyjme, ten původní jde na další lano).
+    // Rytmus ostatních týdnů se nemění. Parita: sync_calendar.py lano_on.
+    const lanoOn = (monday, wd) => (lanoShifted(monday) || wd?.monLanoCancelled === true || wd?.monLanoMove?.to ? false : wd?.monLanoMove?.from ? true
+      : wd?.monLanoSlotCount === 1 ? true : wd?.monLanoSlotCount === 0 ? false : hasLanoBuild(monday));
     // Týden, kdy se lano opravdu staví: Lanovka má ten týden v kalendáři stavění (ne prázdniny / volno) a lano je v rytmu.
     // Na posunu nebo zrušení bouldrů nezáleží — lano se pak staví samo (Cyril 17. 11.: „lano se staví i tak").
     const lanoWeek = (monday, wd) => { const c = CAL[weekKey(getMonday(monday))]?.mon; return !!(c && !c.isOff && c.sector) && lanoOn(monday, wd); };
@@ -2965,6 +2978,7 @@
       const [zFilter, setZFilter] = useState('vse');
       const [moreOpen, setMoreOpen] = useState(false);
       const [panelDay, setPanelDay] = useState(false);
+      const [lanoPick, setLanoPick] = useState(null);   // týden, u kterého je otevřený výběr lanového profilu (Nahradit)
       const [statsMore, setStatsMore] = useState(false);
       // Celý měsíc = souvislý seznam: od měsíce zpět, dočítá se po 8 týdnech až do konce rotace (CAL)
       const [mesicCount, setMesicCount] = useState(8);
@@ -3055,10 +3069,10 @@
       }, [admin, changes.length]);
       const myNotices = me ? changes.filter(c => chFresh(c) && (c.names || []).includes(me) && c.by !== me && !(c.seen || []).includes(me)) : [];
       // štítek u stavění (posunuto / zrušeno / jiný den) podle týdne a stěny
-      const changeTag = (wk, target) => { const c = [...changes].reverse().find(x => chFresh(x) && x.wk === wk && x.target === target && ['shift', 'cancel', 'date', 'replace'].includes(x.kind));
+      const changeTag = (wk, target) => { const c = [...changes].reverse().find(x => chFresh(x) && x.wk === wk && x.target === target && !x.lano && ['shift', 'cancel', 'date', 'replace'].includes(x.kind));
         return c ? ({ shift: 'posunuto', cancel: 'zrušeno', date: 'jiný den', replace: 'jiný profil' }[c.kind]) : null; };
       const dayTags = {};
-      changes.forEach(c => { if (chFresh(c) && c.day && ['shift', 'cancel', 'date'].includes(c.kind)) dayTags[c.day] = ({ shift: 'posunuto', cancel: 'zrušeno', date: 'přesunuto' }[c.kind]); });
+      changes.forEach(c => { if (chFresh(c) && c.day && !c.lano && ['shift', 'cancel', 'date'].includes(c.kind)) dayTags[c.day] = ({ shift: 'posunuto', cancel: 'zrušeno', date: 'přesunuto' }[c.kind]); });
       // Zápis do (Cyril 9. 11.): kam až sahá Kam se zapsat. Nepovinný doc settings/zapis { do: 'YYYY-MM-DD' };
       // chybí-li nebo už minul, platí konec roku (červen–prosinec) nebo konec sezóny 31. 5. (leden–květen).
       // Lanové profily: nastavení z DB (settings/lano), cache v localStorage; bez něj LANO_DEFAULT
@@ -3889,7 +3903,7 @@
         const lanoAlone = !!(calMon && calMon.isOff && lanoHere && !monReplacement);
         function shiftLano() {
           if (lanoShifted(monday)) return;
-          const lp = lanoMap[key], nxt = Object.keys(lanoMap).filter(k => k > key).sort()[0];
+          const lp = lanoMap[key], nxt = Object.keys(lanoMap).filter(k => k > key && !lanoMap[k].cancelled).sort()[0];
           const nd = nxt ? (() => { const m = new Date(nxt + 'T12:00:00'); return addDays(m, lanovkaOffset(m)); })() : null;
           if (!window.confirm(`Posunout lano ${fmtFull(monDate)}?\n\nLano se tento týden stavět nebude${lp ? ` a profil ${lp.p.name}` : ''} přejde na další stavění lana${nd ? ` (${fmtFull(nd)})` : ''}. Bouldry zůstávají.`)) return;
           logChange({ kind: 'shift', wk: key, target: 'lanovka', day: isoOf(monDate), lano: true,
@@ -3898,9 +3912,90 @@
           saveLano({ ...LANO_CFG, shifts: [...(LANO_CFG.shifts || []), key].sort() });
         }
         function undoLanoShift() {
-          dropChanges(c => c.kind === 'shift' && c.wk === key && c.target === 'lanovka' && c.lano);
+          dropChanges(c => c.kind === 'shift' && c.wk === key && c.target === 'lanovka' && c.lano && !c.move);
           saveLano({ ...LANO_CFG, shifts: (LANO_CFG.shifts || []).filter(k => k !== key) });
         }
+        // ── Akce lana jako u bouldrů (Cyril 2. 12.) ── viz komentář u lanoOn
+        const lanoMv = week.monLanoMove || null, lanoP0 = lanoMap[key] || null;
+        const lanoTk = dir => weekKey(addDays(monday, 7 * dir));
+        const lanoTDate = tk => { const tm = new Date(tk + 'T12:00:00'), o = data[tk]?.monDateOverride;
+          return o ? new Date(o + 'T12:00:00') : addDays(tm, lanovkaOffset(tm)); };
+        // o týden dřív / později: jen lano podle rozpisu (ne už přesunuté) a jen do týdne, kde Lanovka staví a lano tam není
+        const canMoveLano = dir => { const tk = lanoTk(dir), tm = new Date(tk + 'T00:00:00'), tw = data[tk] || {}, c = CAL[tk]?.mon;
+          return lanoHere && !lanoMv && !!(c && !c.isOff && c.sector) && tk >= (LANO_CFG.profilesFrom || LANO_CFG.start)
+            && !lanoOn(tm, tw) && !tw.monLanoMove && !tw.monLanoCancelled && !lanoShifted(tm) && !tw.mondayLano && !tw.mondayLanoSundavac; };
+        function moveLano(dir) {
+          if (!canMoveLano(dir)) return;
+          const tk = lanoTk(dir), nd = lanoTDate(tk), lp = lanoP0;
+          if (!window.confirm(`Přesunout lano${lp ? ` (${lp.p.name})` : ''} z ${fmtFull(monDate)} na ${fmtFull(nd)}?\n\nProfil zůstává, lanař i sundavač lana jdou s ním. Bouldry a další termíny lana se nemění.`)) return;
+          logChange({ kind: 'shift', wk: key, target: 'lanovka', day: isoOf(monDate), until: isoOf(nd) > isoOf(monDate) ? isoOf(nd) : isoOf(monDate), lano: true, move: tk,
+            names: [week.mondayLano, week.mondayLanoSundavac],
+            text: `Posunuto lano: ${lp ? lp.p.name + ' ' : ''}se přesouvá z ${dayTxt(monDate)} na ${dayTxt(nd)}. Tvůj zápis jde s ním.` });
+          setData(d => {
+            const src = { ...(d[key] ?? initWeek(key)) }, dst = { ...(d[tk] ?? initWeek(tk)) };
+            const prof = src.monLanoProfile || (lp ? lp.p.name : null);
+            dst.mondayLano = src.mondayLano ?? null; dst.mondayLanoSundavac = src.mondayLanoSundavac ?? null;
+            dst.monLanoMove = { from: key, pin: src.monLanoProfile || null, prof }; dst.monLanoProfile = prof;
+            src.mondayLano = null; src.mondayLanoSundavac = null; src.monLanoMove = { to: tk }; if (src.monLanoProfile) src.monLanoProfile = null;
+            return { ...d, [key]: src, [tk]: dst };
+          });
+        }
+        function undoLanoMove() {
+          if (!lanoMv) return;
+          const srcK = lanoMv.to ? key : lanoMv.from, dstK = lanoMv.to ? lanoMv.to : key;
+          if (!srcK || !dstK) return;
+          dropChanges(c => c.kind === 'shift' && c.wk === srcK && c.target === 'lanovka' && c.lano && c.move);
+          setData(d => {
+            const src = { ...(d[srcK] ?? initWeek(srcK)) }, dst = { ...(d[dstK] ?? initWeek(dstK)) };
+            src.mondayLano = dst.mondayLano ?? null; src.mondayLanoSundavac = dst.mondayLanoSundavac ?? null;
+            src.monLanoProfile = dst.monLanoMove?.pin ?? null; src.monLanoMove = null;
+            dst.mondayLano = null; dst.mondayLanoSundavac = null; dst.monLanoProfile = null; dst.monLanoMove = null;
+            return { ...d, [srcK]: src, [dstK]: dst };
+          });
+        }
+        // Smazat: lano se ten týden nestaví, profil propadne (fronta jde dál), lanař a sundavač lana se odloží pro Obnovit
+        function cancelLano() {
+          if (!lanoHere || lanoMv) return;
+          const lp = lanoP0;
+          if (!window.confirm(`Zrušit lano ${fmtFull(monDate)}${lp ? ` (${lp.p.name})` : ''}?\n\nLano se tento týden stavět nebude a profil propadne, další lana jedou podle fronty dál. Bouldry zůstávají.`)) return;
+          logChange({ kind: 'cancel', wk: key, target: 'lanovka', day: isoOf(monDate), lano: true, names: [week.mondayLano, week.mondayLanoSundavac],
+            text: `Zrušeno lano: ${lp ? lp.p.name + ' ' : ''}${dayTxt(monDate)} se nestaví. Bouldry beze změny.` });
+          setWeek(w => ({ ...w, monLanoCancelled: true, monLanoCancelledNames: { lano: w.mondayLano ?? null, sund: w.mondayLanoSundavac ?? null }, mondayLano: null, mondayLanoSundavac: null }));
+        }
+        function undoLanoCancel() {
+          dropChanges(c => c.kind === 'cancel' && c.wk === key && c.target === 'lanovka' && c.lano);
+          setWeek(w => { const nm = w.monLanoCancelledNames || {};
+            return { ...w, monLanoCancelled: null, monLanoCancelledNames: null, mondayLano: w.mondayLano ?? nm.lano ?? null, mondayLanoSundavac: w.mondayLanoSundavac ?? nm.sund ?? null }; });
+        }
+        // Nahradit profil: vybraný lanový profil se staví tento týden, ten podle fronty jde na další lano
+        const lanoProfNames = (LANO_CFG.profiles || []).filter(p => p && p.name).map(p => p.name);
+        const lanoReplaced = !!(week.monLanoProfile && week.monLanoProfile !== (lanoMv?.prof ?? null));
+        function replaceLano(name) {
+          const lp = lanoP0;
+          if (!lanoHere || !name || (lp && lp.p.name === name)) return;
+          if (!window.confirm(`Nahradit lanový profil ${fmtFull(monDate)}?\n\nMísto ${lp ? lp.p.name : 'profilu podle fronty'} se postaví ${name}.${lp ? ` ${lp.p.name} zůstane na řadě na další lano.` : ''}`)) return;
+          dropChanges(c => c.kind === 'replace' && c.wk === key && c.target === 'lanovka' && c.lano);
+          logChange({ kind: 'replace', wk: key, target: 'lanovka', day: isoOf(monDate), lano: true, names: [week.mondayLano, week.mondayLanoSundavac],
+            text: `Jiný profil lana: ${dayTxt(monDate)} se místo ${lp ? lp.p.name : 'profilu podle fronty'} staví ${name}` });
+          setWeek(w => ({ ...w, monLanoProfile: name }));
+        }
+        function undoLanoReplace() {
+          dropChanges(c => c.kind === 'replace' && c.wk === key && c.target === 'lanovka' && c.lano);
+          setWeek(w => ({ ...w, monLanoProfile: w.monLanoMove?.prof ?? null }));
+        }
+        const lanoNext = (() => { const k = Object.keys(lanoMap).filter(k => k > key && !lanoMap[k].cancelled).sort()[0]; return k ? lanoTDate(k) : null; })();
+        const lanoOffTxt = !CAL[key]?.mon?.sector ? null : lanoMv?.to ? `Lano přesunuté na ${dayTxt(lanoTDate(lanoMv.to))}`
+          : week.monLanoCancelled === true ? 'Lano tento týden zrušené' : lanoShifted(monday) ? 'Lano posunuté na další lano — tento týden se nestaví' : null;
+        // [podmínka, akce, ikona, popis, doplněk] — stejný tvar jako thuActions (Tělocvična)
+        const lanoActions = [[canMoveLano(-1), () => moveLano(-1), '←', 'O týden dřív', `na ${fmt(lanoTDate(lanoTk(-1)))}`],
+          [canMoveLano(1), () => moveLano(1), '→', 'O týden později', `na ${fmt(lanoTDate(lanoTk(1)))}`],
+          [lanoHere && !lanoMv, shiftLano, '↪', 'Na další lano', lanoNext ? `→ ${fmt(lanoNext)}` : ''],
+          [lanoHere && lanoProfNames.length > 1, 'replace', '↔', 'Nahradit'],
+          [lanoHere && !lanoMv, cancelLano, '✕', 'Smazat'],
+          [!!lanoMv, undoLanoMove, '↩', 'Vrátit posun', lanoMv ? (lanoMv.to ? `zpět z ${fmt(lanoTDate(lanoMv.to))}` : `zpět na ${fmt(lanoTDate(lanoMv.from))}`) : ''],
+          [lanoShifted(monday), undoLanoShift, '↩', 'Vrátit posun'],
+          [lanoReplaced, undoLanoReplace, '↩', 'Vrátit nahrazení'],
+          [week.monLanoCancelled === true, undoLanoCancel, '↩', 'Obnovit']];
         function undoMonShift() {
           dropChanges(c => c.kind === 'shift' && c.wk === key && c.target === 'lanovka');
           setData(d => {
@@ -4280,8 +4375,8 @@
                 slots={week.monday} lanoSlot={lanoOn(monday, week) ? week.mondayLano : undefined} calInfo={calMon}
                 slotCount={week.monSlotCount} onCapacity={(op, i) => setCapacity('monday', op, i)}
                 lanoRemoved={!lanoOn(monday, week)} lanoDefault={hasLanoBuild(monday)} onLanoCapacity={setLanoCapacity}
-                lanoAlone={lanoAlone} onLanoShift={lanoHere ? shiftLano : undefined}
-                lanoShiftedNow={lanoShifted(monday) && !!CAL[key]?.mon?.sector} onLanoUnshift={undoLanoShift}
+                lanoAlone={lanoAlone} lanoActs={renderLanoActions({ key, lanoActions, lanoHere, lanoProfNames, replaceLano })}
+                lanoOff={lanoOffTxt} lanoNote={lanoMv?.from ? `Lano přesunuté sem z ${dayTxt(lanoTDate(lanoMv.from))}` : null}
                 sel={sel}
                 onSlotClick={i => onSlotClick('monday', i)}
                 onDragStartSlot={(i,n) => onDragStartSlot('monday',i,n)}
@@ -4488,7 +4583,7 @@
           );
         }
 
-        return { thuActions, lanoAlone, lanoHere, shiftLano, undoLanoShift, toggleLanoSund, monday, friday, key, week, calMon, calWed, calThu, monDate, wedDate, thuDate, monReplacement, wedReplacement, toIso, isMonday, isWednesday, shiftMonSector, shiftWedSector, undoMonShift, undoWedShift, doReplace, undoReplace, cancelMonSector, undoMonCancel, cancelWedSector, undoWedCancel, renderSlots, clearSession, remove, toggleSundavac, toggleMyti, assign, setMonDate, setWedDate, setThuDate, setCapacity, setLanoCapacity, capDefault, monBaseDates, wedBaseDates, thuBaseDates, weekMin, weekMax };
+        return { thuActions, lanoActions, lanoOffTxt, lanoTDate, lanoProfNames, replaceLano, lanoMv, lanoAlone, lanoHere, shiftLano, undoLanoShift, toggleLanoSund, monday, friday, key, week, calMon, calWed, calThu, monDate, wedDate, thuDate, monReplacement, wedReplacement, toIso, isMonday, isWednesday, shiftMonSector, shiftWedSector, undoMonShift, undoWedShift, doReplace, undoReplace, cancelMonSector, undoMonCancel, cancelWedSector, undoWedCancel, renderSlots, clearSession, remove, toggleSundavac, toggleMyti, assign, setMonDate, setWedDate, setThuDate, setCapacity, setLanoCapacity, capDefault, monBaseDates, wedBaseDates, thuBaseDates, weekMin, weekMax };
       }
 
       const curView = buildWeekView(offset);
@@ -5940,8 +6035,11 @@
                   {upcoming.map(u => (
                     <div key={u.wk} className="py-2 flex items-baseline gap-3 text-sm">
                       <span className="w-[4.5rem] shrink-0 tnum text-brand-muted">{dShort(u.d)} {dm(u.d)}</span>
-                      <span className="flex-1 min-w-0"><span className="text-brand-text font-medium">{u.lp.p.name}</span> <span className="text-brand-muted">· {linesTxt(u.lp.p.lines)}</span>
-                        {u.lp.swapped && <span className="block text-[12px] text-brand-accent-lite">prohozeno: bouldry {u.boulder}</span>}</span>
+                      <span className={`flex-1 min-w-0 ${u.lp.cancelled ? 'line-through opacity-60' : ''}`}><span className="text-brand-text font-medium">{u.lp.p.name}</span> <span className="text-brand-muted">· {linesTxt(u.lp.p.lines)}</span>
+                        {u.lp.swapped && <span className="block text-[12px] text-brand-accent-lite">prohozeno: bouldry {u.boulder}</span>}
+                        {u.lp.replaced && !data[u.wk]?.monLanoMove && <span className="block text-[12px] text-brand-accent-lite">jiný profil (Nahradit)</span>}
+                        {data[u.wk]?.monLanoMove?.from && <span className="block text-[12px] text-brand-accent-lite">přesunuto o týden {data[u.wk].monLanoMove.from < u.wk ? 'později' : 'dřív'}</span>}</span>
+                      {u.lp.cancelled && <span className="text-[12px] text-brand-muted">zrušeno</span>}
                     </div>
                   ))}
                   {!upcoming.length && <p className="py-2 text-sm text-brand-muted">Žádné stavění lana v rozpisu.</p>}
@@ -6070,6 +6168,7 @@
             <Vis big full left={`${o.wall} · ${dShort(o.date)} ${dm(o.date)}`} right={<span className="text-[11px] px-2 py-0.5 rounded-full bg-black/25">nestaví se</span>} title={o.sector || 'Volný týden'} />
             <Grp t="Kdy"><Li><span className="flex-1">{dShort(o.date)} {dm(o.date)}</span></Li></Grp>
             {admin && <Grp t="Úpravy stavění"><div className="[&>div]:p-0 [&>div]:border-0">{renderAdminActions(o.target, o.v) || <p className="text-sm text-brand-muted">Volný týden podle rotace, nic k vrácení.</p>}</div></Grp>}
+            {admin && o.target === 'lanovka' && o.v?.lanoOffTxt && <Grp t="Lano"><Li empty>{o.v.lanoOffTxt}</Li>{renderLanoActions(o.v, { cls: 'mt-1' })}</Grp>}
           </>
         );
         const b = o, filled = b.setters.filter(Boolean).length, rem = allS.find(x => x.i === b.i && x.target === b.target);
@@ -6114,13 +6213,13 @@
               )}
             </div></Grp>
             {b.lanoName !== undefined && (
-              <Grp t={`${b.lanoProfile ? `Lano · ${b.lanoProfile}` : 'Lano'} · ${b.lanoName ? 1 : 0}/1`}>{admin && b.v.lanoHere && <Li><span className="flex-1 text-brand-muted">Nepodaří se obsadit?</span><button onClick={() => b.v.shiftLano()} className="ml-auto text-[13px] text-brand-muted hover:text-brand-text">Posunout lano</button></Li>}{b.lanoName ? <Li><Av n={b.lanoName} />{b.lanoName}{(admin || b.lanoName === me) && <button onClick={() => b.v.remove('mondayLano', 0)} className="ml-auto text-[13px] text-brand-muted hover:text-bad">{admin ? 'Odebrat' : 'Odhlásit se'}</button>}</Li>
+              <Grp t={`${b.lanoProfile ? `Lano · ${b.lanoProfile}` : 'Lano'} · ${b.lanoName ? 1 : 0}/1`}>{b.v.lanoMv?.from && <p className="mb-2 text-xs text-brand-muted border-l-2 border-brand-accent pl-2">Lano přesunuté sem z {fmt(b.v.lanoTDate(b.v.lanoMv.from))}</p>}{admin && b.v.lanoHere && <div className="pb-2.5">{renderLanoActions(b.v, { onDay: () => setPanelDay(x => !x) })}</div>}{b.lanoName ? <Li><Av n={b.lanoName} />{b.lanoName}{(admin || b.lanoName === me) && <button onClick={() => b.v.remove('mondayLano', 0)} className="ml-auto text-[13px] text-brand-muted hover:text-bad">{admin ? 'Odebrat' : 'Odhlásit se'}</button>}</Li>
                 : <Li empty>Volné místo na lano{admin && <button onClick={() => b.v.setLanoCapacity(0)} title="Ubrat místo" className="ml-auto text-[13px] text-brand-muted hover:text-brand-text">✕ ubrat místo</button>}</Li>}
                 {admin && !b.lanoName && <div className="flex flex-wrap gap-1.5 mt-1" aria-label="Lanař">{team.filter(n => n !== 'NEOBSADITELNÉ' && !b.setters.includes(n)).map(n => <button key={n} onClick={() => b.v.assign(n, 'mondayLano', 0)} className={`${NAME_BTN} px-3 rounded-ctl bg-brand-surface text-brand-muted text-sm hover:text-brand-text hover:bg-brand-surface-2`}>{n}</button>)}</div>}</Grp>
             )}
             {admin && b.session === 'monday' && b.lanoName === undefined && (
-              <Grp t="Lano">{lanoShifted(b.v.monday)
-                ? <Li empty>Lano posunuté — tento týden se nestaví<button onClick={() => b.v.undoLanoShift()} className="ml-auto text-[13px] text-brand-muted hover:text-brand-text">Vrátit posun lana</button></Li>
+              <Grp t="Lano">{b.v.lanoOffTxt
+                ? <><Li empty>{b.v.lanoOffTxt}</Li>{renderLanoActions(b.v, { cls: 'mt-1' })}</>
                 : <Li empty>{hasLanoBuild(b.v.monday) ? 'Lano tento týden bez místa' : 'Lano se tento týden nestaví'}<button onClick={() => b.v.setLanoCapacity(1)} className="ml-auto text-[13px] text-brand-muted hover:text-brand-text">{hasLanoBuild(b.v.monday) ? '+ vrátit místo' : '+ přidat lano'}</button></Li>}</Grp>
             )}
             {rem && <Grp t="Den předem"><Li onClick={() => { showRole('sund'); openS(rem); }}><span className="flex-1">Sundávání {dShort(rem.date)} {dm(rem.date)} · {sundWord(rem.names.length)}, mytí {rem.myti ? '1/1' : '0/1'}</span><span className="text-brand-muted">→</span></Li></Grp>}
@@ -6457,6 +6556,37 @@
       };
 
       // Akce stěny (jen Správa). only = 'lanovka' | 'limit' → kompaktní řada v plovoucím detailu na Macu.
+      // Akce lana ve Správě (Cyril 2. 12.) — stejná tlačítka jako Úpravy stavění u bouldrů; Nahradit rozbalí čipy profilů
+      function renderLanoActions(v, opts = {}) {
+        if (!admin || !v || !v.lanoActions) return null;
+        const list = v.lanoActions.filter(a => a[0]);
+        const k = list.findIndex(a => a[1] === 'replace');
+        if (opts.onDay && v.lanoHere) list.splice(k >= 0 ? k + 1 : list.length, 0, [true, opts.onDay, '◷', 'Změnit den', 's bouldry']);
+        if (!list.length) return null;
+        const open = lanoPick === v.key && v.lanoHere, cur = lanoMap[v.key]?.p.name;
+        return (
+          <div data-lano-actions className={opts.cls || ''}>
+            <div className="flex flex-wrap gap-1.5">
+              {list.map(([, fn, icon, action, suffix]) => (
+                <button key={action + (suffix || '')} onClick={fn === 'replace' ? () => setLanoPick(open ? null : v.key) : fn}
+                  title={`${action} lano${suffix ? ' ' + suffix : ''}`} aria-expanded={fn === 'replace' ? open : undefined}
+                  className={`flex-auto px-2.5 py-2 rounded-ctl whitespace-nowrap text-xs font-semibold transition-colors flex items-center justify-center gap-1.5
+                    ${fn === 'replace' && open ? 'bg-brand-text text-brand-bg' : `bg-brand-surface-2 hover:bg-brand-border ${icon === '✕' ? 'text-bad' : 'text-brand-text'}`}`}>
+                  <span>{icon}</span><span>{action}</span>{suffix && <span className={fn === 'replace' && open ? '' : 'text-brand-muted tnum'}>{suffix}</span>}
+                </button>
+              ))}
+            </div>
+            {open && (
+              <div className="flex flex-wrap gap-1.5 mt-2" aria-label="Lanový profil" data-lano-profiles>
+                {v.lanoProfNames.filter(n => n !== cur).map(n => (
+                  <button key={n} onClick={() => { setLanoPick(null); v.replaceLano(n); }}
+                    className={`${NAME_BTN} px-3 rounded-ctl bg-brand-surface text-brand-muted text-sm hover:text-brand-text hover:bg-brand-surface-2`}>{n}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      }
       const renderAdminActions = (only, vw) => {
               // vw = týden z buildWeekView (panel Kam se zapsat); bez něj aktuální týden v Plánu týdne
               const { calMon, calWed, week, key, monday, shiftMonSector, shiftWedSector, undoMonShift, undoWedShift,

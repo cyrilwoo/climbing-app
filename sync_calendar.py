@@ -270,6 +270,15 @@ def lano_on(week_id, fw, cfg=LANO_DEFAULT):
     (parita s lanoOn v index.html; stará appka pole nezapisuje → chování beze změny)"""
     if week_id in (cfg.get('shifts') or []):   # Správa posunula jen lano → ten týden se nestaví
         return False
+    # Akce lana z appky (Cyril 2. 12.): monLanoCancelled = zrušené; monLanoMove {to} = přesunuté jinam,
+    # {from} = sem přesunuté (staví se i mimo rytmus). Bez polí beze změny.
+    if firestore_value(fw.get('monLanoCancelled')) is True:
+        return False
+    mv = firestore_value(fw.get('monLanoMove'))
+    if isinstance(mv, dict) and mv.get('to'):
+        return False
+    if isinstance(mv, dict) and mv.get('from'):
+        return True
     c = firestore_value(fw.get('monLanoSlotCount'))
     if isinstance(c, dict) and 'integerValue' in c:   # REST tvar
         c = int(c['integerValue'])
