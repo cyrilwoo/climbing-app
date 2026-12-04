@@ -1545,7 +1545,7 @@
     // ── MonthCalendar — měsíční mřížka pod stěnami (jen profily) ──────────
     // Kalendář (Cyril 9. 11.): stavění vyplní celé pole dne a je klikací → stejný detail a úpravy jako v Kam se zapsat (onPick).
     // Den bez stavění klikací není; svátek a prázdniny jsou tichý podklad s řádkem u čísla dne, ne štítek.
-    function MonthCalendar({ data, viewMonday, rotationShifts, extras, races, lanoMap = {}, role, stickyTop, flashMon, onPick, picked, me, dayTags = {}, compact }) {
+    function MonthCalendar({ data, viewMonday, rotationShifts, extras, races, lanoMap = {}, role, stickyTop, flashMon, onPick, picked, me, wallTag = () => null, compact }) {
       // Telefon (compact): mřížka jen s čísly a značkami stěn, ťuknutí na den ukáže pod měsícem jeho stavění (vzor Cron z Referu)
       const [openDay, setOpenDay] = React.useState(null);
       const MONTHS_CS = ['Leden','Únor','Březen','Duben','Květen','Červen','Červenec','Srpen','Září','Říjen','Listopad','Prosinec'];
@@ -1564,6 +1564,17 @@
         const wi = Math.round((getMonday(mondayD) - mon0) / 604800000);  // offset týdne pro detail
         const slots = (arr, n) => Array.from({ length: n }, (_, k) => (arr || [])[k] ?? null);
         const eMon = effSector('mon', wk, data, rotationShifts);
+        // Zrušená / posunutá stěna (Cyril 4. 12.: „proč tam vidím zrušeno?"): štítek patří ke stěně, ne ke dni →
+        // tichá přeškrtnutá položka v buňce; klik otevře detail, kde ji Správa obnoví. Volný týden podle rozpisu se neukazuje.
+        const shiftedOf = t => (rotationShifts?.[t] || []).includes(wk);
+        const origSec = v => { const sh = { ...(rotationShifts || {}), [v === 'mon' ? 'lanovka' : 'limit']: ((rotationShifts || {})[v === 'mon' ? 'lanovka' : 'limit'] || []).filter(x => x !== wk) };
+          const e = effSector(v, wk, { ...data, [wk]: { ...wd, [v === 'mon' ? 'monSectorOverride' : 'wedSectorOverride']: null } }, sh); return e && !e.isOff ? e.sector : ''; };
+        const offIt = (d, wall, theme, target, state, sector) => role !== 'sund' && add(iso(d), { off: true, wall, theme, sector: sector && sector !== wall ? sector : '', state, pick: { kind: 'build', i: wi, target } });
+        const monState = wd.monSectorOverride?.isOff ? 'zrušeno' : shiftedOf('lanovka') ? 'posunuto' : null;
+        if (eMon?.isOff && monState && !lanoWeek(getMonday(mondayD), wd)) {
+          const sec = origSec('mon');
+          offIt(wd.monDateOverride ? new Date(wd.monDateOverride + 'T12:00:00') : addDays(mondayD, lanovkaOffset(mondayD)), 'Lanovka', 'yellow', 'lanovka', monState, sec);
+        }
         if (eMon && !eMon.isOff && eMon.sector) {
           const d = wd.monDateOverride ? new Date(wd.monDateOverride + 'T12:00:00') : addDays(mondayD, lanovkaOffset(mondayD));
           if (role === 'sund' || role === 'oboje') add(iso(addDays(d, -1)), { wall: 'Sundávání Lanovka', sector: eMon.sector, theme: 'yellow', muted: true,
@@ -1572,27 +1583,38 @@
             lanoP: lanoOn(getMonday(mondayD), wd) ? lanoMap[wk] : null });
           if (role !== 'sund') { const n = capMon(wd, eMon.sector), lano = lanoOn(getMonday(mondayD), wd);  // půlnoc, jinak lichý týden lana zaokrouhlí špatně
             add(iso(d), { wall: 'Lanovka', sector: eMon.sector, theme: 'yellow', pick: { kind: 'build', i: wi, target: 'lanovka' },
-              regular: slots(wd.monday, n), lano: lano ? (wd.mondayLano ?? null) : undefined, lanoP: lano ? lanoMap[wk] : null }); }
+              regular: slots(wd.monday, n), lano: lano ? (wd.mondayLano ?? null) : undefined, lanoP: lano ? lanoMap[wk] : null, tag: wallTag(wk, 'lanovka') }); }
         } else if (eMon?.isOff && lanoWeek(getMonday(mondayD), wd)) {
           // bouldry posunuté / zrušené, lano se staví samo
           const d = wd.monDateOverride ? new Date(wd.monDateOverride + 'T12:00:00') : addDays(mondayD, lanovkaOffset(mondayD));
           if (role === 'sund' || role === 'oboje') add(iso(addDays(d, -1)), { wall: 'Sundávání Lanovka', sector: 'jen lano', theme: 'yellow', muted: true,
             pick: { kind: 'sund', i: wi, target: 'lanovka' }, names: wd.mondaySundavaci || [], myti: wd.mondayMyti || null, lanoS: wd.mondayLanoSundavac ?? null, lanoP: lanoMap[wk] || null });
           if (role !== 'sund') add(iso(d), { wall: 'Lanovka', sector: 'Jen lano', theme: 'yellow', pick: { kind: 'build', i: wi, target: 'lanovka' },
-            regular: [], lano: wd.mondayLano ?? null, lanoP: lanoMap[wk] || null });
+            regular: [], lano: wd.mondayLano ?? null, lanoP: lanoMap[wk] || null, tag: monState ? `bouldry ${monState === 'zrušeno' ? 'zrušené' : 'posunuté'}` : null });
         }
         const eWed = effSector('wed', wk, data, rotationShifts);
+        const wedState = wd.wedSectorOverride?.isOff ? 'zrušeno' : shiftedOf('limit') ? 'posunuto' : null;
+        if (eWed?.isOff && wedState) {
+          const sec = origSec('wed');
+          offIt(wd.wedDateOverride ? new Date(wd.wedDateOverride + 'T12:00:00') : addDays(mondayD, limitOffset(mondayD, sec)), 'Limit', 'dark', 'limit', wedState, sec);
+        }
         if (eWed && !eWed.isOff && eWed.sector) {
           const d = wd.wedDateOverride ? new Date(wd.wedDateOverride + 'T12:00:00') : addDays(mondayD, limitOffset(mondayD, eWed.sector));
           if (role === 'sund' || role === 'oboje') add(iso(addDays(d, -1)), { wall: 'Sundávání Limit', sector: eWed.sector, theme: 'dark', muted: true,
             pick: { kind: 'sund', i: wi, target: 'limit' }, names: wd.wednesdaySundavaci || [], myti: wd.wednesdayMyti || null });
           if (role !== 'sund') add(iso(d), { wall: 'Limit', sector: eWed.sector, theme: 'dark', pick: { kind: 'build', i: wi, target: 'limit' },
-            regular: slots(wd.wednesday, capWed(wd, eWed.sector)) });
+            regular: slots(wd.wednesday, capWed(wd, eWed.sector)), tag: wallTag(wk, 'limit') });
         }
         const cThu = effThu(wk, data);
+        if (cThu?.isOff && wd.thuSectorOverride?.isOff) {
+          const toM = cThu.movedTo ? new Date(cThu.movedTo + 'T12:00:00') : null, toD = toM && addDays(toM, gymOffset(toM));
+          offIt(wd.thuDateOverride ? new Date(wd.thuDateOverride + 'T12:00:00') : addDays(mondayD, gymOffset(mondayD)), 'Tělocvična', 'green', 'telocvicna',
+            toD ? `posunuto na ${toD.getDate()}. ${toD.getMonth() + 1}.` : 'zrušeno', CAL[wk]?.thu?.sector || '');
+        }
         if (role !== 'sund' && cThu && !cThu.isOff && cThu.sector) {
           const d = wd.thuDateOverride ? new Date(wd.thuDateOverride + 'T12:00:00') : addDays(mondayD, gymOffset(mondayD));
-          add(iso(d), { wall: 'Tělocvična', sector: cThu.sector, theme: 'green', pick: { kind: 'build', i: wi, target: 'telocvicna' }, regular: slots(wd.thursday, capThu(wd)) });
+          add(iso(d), { wall: 'Tělocvična', sector: cThu.sector, theme: 'green', pick: { kind: 'build', i: wi, target: 'telocvicna' }, regular: slots(wd.thursday, capThu(wd)),
+            tag: cThu.movedFrom ? 'posunuto' : wallTag(wk, 'telocvicna') });
         }
       });
       // Extra stavění — mimo rotaci, výraznější odstín + „+" prefix
@@ -1678,6 +1700,7 @@
                 const kmon = iso(addDays(d, -((d.getDay() + 6) % 7)));
                 const note = sh || (bh && bh !== 'letní prázdniny' ? bh : null);
                 const show = inMonth ? evs : [];
+                const act = show.filter(e => !e.off), offs = show.filter(e => e.off);  // offs = zrušená / posunutá stěna, tichá položka
                 if (compact) {
                   const on = openDay === k;
                   return (
@@ -1686,34 +1709,32 @@
                       className={`h-[52px] rounded-ctl flex flex-col items-center justify-start pt-1.5 gap-1 transition-colors ${dayBg.split(' ').filter(c => c.startsWith('bg-')).join(' ')}
                         ${on ? 'ring-2 ring-inset ring-brand-text' : isToday ? 'ring-2 ring-inset ring-brand-accent' : ''} ${show.length ? 'active:bg-white/10' : ''}`}>
                       <span className={`text-[13px] font-semibold leading-none tnum ${dayNumCls}`}>{d.getDate()}</span>
-                      {show.length > 0 && <span className="flex items-center gap-[3px]">{show.slice(0, 3).map((e, j) => <VMark key={j} theme={e.theme} size={7} outline={e.muted} />)}</span>}
-                      {inMonth && dayTags[k] && <span className="w-1 h-1 rounded-full bg-brand-accent" title={dayTags[k]} />}
+                      {show.length > 0 && <span className="flex items-center gap-[3px]">{[...act, ...offs].slice(0, 3).map((e, j) => <VMark key={j} theme={e.theme} size={7} outline={e.muted || e.off} className={e.off ? 'opacity-40' : ''} />)}</span>}
                     </button>
                   );
                 }
                 // obrys má celý den v barvě stěny (Cyril 9. 11.: „ne uvnitř toho dne"); sundávání čárkovaně; víc akcí v jednom dni = dělené linkou
-                const hex0 = show.length ? venueUi(show[0].theme).hex : null, allMuted = show.length && show.every(e => e.muted);
-                const one = show.length === 1;
-                const selDay = show.some(e => picked && e.pick && picked.kind === e.pick.kind && picked.i === e.pick.i && picked.target === e.pick.target);
+                const hex0 = act.length ? venueUi(act[0].theme).hex : null, allMuted = act.length && act.every(e => e.muted);
+                const one = act.length === 1;
+                const selDay = act.some(e => picked && e.pick && picked.kind === e.pick.kind && picked.i === e.pick.i && picked.target === e.pick.target);
                 return (
                   <div key={i} data-kmon={kmon} data-day={inMonth ? k : undefined}
                     title={sh ? `Státní svátek: ${sh}` : bh ? `Prázdniny: ${bh}` : undefined}
-                    onClick={one && onPick ? () => onPick(show[0].pick) : undefined}
+                    onClick={one && onPick ? () => onPick(act[0].pick) : undefined}
                     className={`min-h-[64px] lg:min-h-[118px] rounded-ctl p-1 lg:p-1.5 flex flex-col gap-1 transition-[box-shadow,background-color] duration-300
-                      ${show.length ? `border-2 ${one ? 'cursor-pointer hover:bg-white/[0.05]' : ''} ${selDay ? 'bg-white/[0.08]' : 'bg-brand-surface'}` : `border ${dayBg}`}
-                      ${isToday ? (show.length ? 'outline outline-2 outline-brand-accent outline-offset-1' : 'ring-2 ring-brand-accent ring-inset') : flashMon === kmon ? 'ring-2 ring-brand-text/60 ring-inset' : ''}`}
-                    style={show.length ? (new Set(show.map(e => e.theme)).size > 1 ? { borderColor: 'rgba(255,255,255,0.08)', borderStyle: 'solid' }
+                      ${act.length ? `border-2 ${one ? 'cursor-pointer hover:bg-white/[0.05]' : ''} ${selDay ? 'bg-white/[0.08]' : 'bg-brand-surface'}` : `border ${dayBg}`}
+                      ${isToday ? (act.length ? 'outline outline-2 outline-brand-accent outline-offset-1' : 'ring-2 ring-brand-accent ring-inset') : flashMon === kmon ? 'ring-2 ring-brand-text/60 ring-inset' : ''}`}
+                    style={act.length ? (new Set(act.map(e => e.theme)).size > 1 ? { borderColor: 'rgba(255,255,255,0.08)', borderStyle: 'solid' }
                       : { borderColor: allMuted ? `color-mix(in srgb, ${hex0} 60%, transparent)` : hex0, borderStyle: allMuted ? 'dashed' : 'solid' }) : undefined}>
                     <div className="flex items-baseline gap-1.5 min-w-0 leading-none">
                       <span className={`text-[10px] lg:text-xs font-bold shrink-0 ${dayNumCls}`}>{d.getDate()}</span>
                       {inMonth && note && <span className={`hidden lg:block text-[10px] truncate ${sh ? 'text-bad/80' : 'text-brand-muted'}`}>{note}</span>}
-                      {inMonth && dayTags[k] && <span data-change-tag={dayTags[k]} className="ml-auto shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-full ring-1 ring-inset ring-brand-accent/60 text-brand-accent-lite">{dayTags[k]}</span>}
                     </div>
                     {(() => {
                       // Víc stěn v jednom dni (Cyril 17. 11.: „dvě stavění v jeden den na každé stěně zvlášť rozděl napůl"):
                       // každá stěna vlastní polovina s rámečkem v barvě stěny; lano patří k Lanovce, závod a dostavba k Limitu.
                       const groups = [];
-                      show.forEach(e => { let g = groups.find(x => x.theme === e.theme); if (!g) groups.push(g = { theme: e.theme, items: [] }); g.items.push(e); });
+                      act.forEach(e => { let g = groups.find(x => x.theme === e.theme); if (!g) groups.push(g = { theme: e.theme, items: [] }); g.items.push(e); });
                       const split = groups.length > 1;
                       const renderE = (e, j, gOne) => {
                       const hex = venueUi(e.theme).hex;
@@ -1733,6 +1754,7 @@
                                 <VMark theme={e.theme} size={8} outline={e.muted} className="shrink-0" />
                                 {e.kind && <span className="shrink-0 text-[9px] font-bold uppercase tracking-[0.06em] px-1 rounded-[3px] bg-brand-accent/25 text-brand-accent-lite">{e.kind}</span>}
                                 <span className="hidden lg:inline min-w-0 break-words leading-tight">{e.muted ? 'sundávání' : e.kind ? e.wall.replace(/^(Závod|Extra)( · )?/, '') : e.wall}</span>
+                                {e.tag && <span data-change-tag={e.tag} className="hidden lg:inline shrink-0 text-[9px] font-medium px-1 rounded-full ring-1 ring-inset ring-brand-accent/50 text-brand-accent-lite">{e.tag}</span>}
                                 {total != null && <span className={`ml-auto tnum shrink-0 ${gap ? 'text-brand-accent-lite font-semibold' : ''}`}>{fill}/{total}</span>}
                               </span>
                               <span className="shrink-0 text-[9px] lg:text-[12px] leading-tight font-semibold text-brand-text line-clamp-2 lg:line-clamp-3 break-words">
@@ -1758,8 +1780,22 @@
                             </button>
                           );
                       };
-                      if (!split) return show.map((e, j) => renderE(e, j, one));
-                      return groups.map((g, gi) => {
+                      // zrušená / posunutá stěna: tichý přeškrtnutý řádek se značkou stěny, klik otevře detail (Správa tam obnoví)
+                      const offRows = offs.length > 0 && (
+                        <div key="off" className={`${act.length ? '' : 'mt-auto'} flex flex-col gap-0.5`}>
+                          {offs.map((e, j) => (
+                            <button key={j} type="button" data-wall-off={e.pick.target} data-change-tag={e.state}
+                              onClick={ev => { ev.stopPropagation(); onPick && onPick(e.pick); }} title={`${e.wall}${e.sector ? ` · ${e.sector}` : ''}: ${e.state}`}
+                              className="w-full min-w-0 text-left whitespace-normal flex items-start gap-1 px-0.5 lg:px-1 py-0.5 rounded-[4px] text-[9px] lg:text-[10px] leading-tight text-brand-muted cursor-pointer
+                                hover:bg-white/[0.06] hover:text-brand-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-text">
+                              <VMark theme={e.theme} size={8} outline className="shrink-0 mt-[2px] opacity-60" />
+                              <span className="min-w-0 break-words"><span className="hidden lg:inline line-through">{e.wall}{e.sector ? ` · ${e.sector}` : ''}</span><span className="hidden lg:inline"> · </span>{e.state}</span>
+                            </button>
+                          ))}
+                        </div>
+                      );
+                      if (!split) return [...act.map((e, j) => renderE(e, j, one)), offRows];
+                      return [...groups.map((g, gi) => {
                         const gh = venueUi(g.theme).hex, gMuted = g.items.every(e => e.muted), gOneItem = g.items.length === 1;
                         return (
                           <div key={gi} data-wall-half={g.theme} onClick={gOneItem && onPick ? ev => { ev.stopPropagation(); onPick(g.items[0].pick); } : undefined}
@@ -1768,7 +1804,7 @@
                             {g.items.map((e, j) => renderE(e, j, gOneItem))}
                           </div>
                         );
-                      });
+                      }), offRows];
                     })()}
                   </div>
                 );
@@ -1778,11 +1814,11 @@
               const sd = new Date(openDay + 'T12:00:00'), note = stateHoliday(sd) || schoolHoliday(sd);
               return (
                 <div className="mt-3 px-1 pb-1 flex flex-col gap-2 animate-fade">
-                  <p className="text-[13px] text-brand-muted capitalize">{sd.toLocaleString('cs-CZ', { weekday: 'long' })} {sd.getDate()}. {sd.getMonth() + 1}.{note ? ` · ${note}` : ''}{dayTags[openDay] ? ` · ${dayTags[openDay]}` : ''}</p>
+                  <p className="text-[13px] text-brand-muted capitalize">{sd.toLocaleString('cs-CZ', { weekday: 'long' })} {sd.getDate()}. {sd.getMonth() + 1}.{note ? ` · ${note}` : ''}</p>
                   {(() => {
                     // jedna stěna = jeden rámeček (stejně jako na Macu); lano patří k Lanovce, závod a extra k Limitu
                     const groups = [];
-                    sessions[openDay].forEach(e => { let g = groups.find(x => x.theme === e.theme); if (!g) groups.push(g = { theme: e.theme, items: [] }); g.items.push(e); });
+                    sessions[openDay].filter(e => !e.off).forEach(e => { let g = groups.find(x => x.theme === e.theme); if (!g) groups.push(g = { theme: e.theme, items: [] }); g.items.push(e); });
                     return groups.map((g, gi) => {
                       const gMuted = g.items.every(e => e.muted), gh = venueUi(g.theme).hex;
                       return (
@@ -1800,6 +1836,7 @@
                           <VMark theme={e.theme} size={9} outline={e.muted} />
                           {e.kind && <span className="text-[10px] font-bold uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[3px] bg-brand-accent/25 text-brand-accent-lite">{e.kind}</span>}
                           {e.muted ? `Sundávání · ${e.wall.replace('Sundávání ', '')}` : e.kind ? e.wall.replace(/^(Závod|Extra)( · )?/, '') : e.wall}
+                          {e.tag && <span data-change-tag={e.tag} className="text-[11px] font-medium px-1.5 rounded-full ring-1 ring-inset ring-brand-accent/50 text-brand-accent-lite">{e.tag}</span>}
                           {total != null && <span className={`ml-auto tnum ${gap ? 'text-brand-accent-lite font-semibold' : ''}`}>{fill}/{total}</span>}
                         </span>
                         <span className="text-[15px] font-semibold text-brand-text">{e.sector}</span>
@@ -1818,7 +1855,14 @@
                   })}
                         </div>
                       );
-                    });
+                    }).concat(sessions[openDay].filter(e => e.off).map((e, j) => (
+                      // zrušená / posunutá stěna: tichý řádek, ťuknutí otevře detail (Správa tam obnoví)
+                      <button key={`off${j}`} type="button" data-wall-off={e.pick.target} data-change-tag={e.state} onClick={() => onPick && onPick(e.pick)}
+                        className="w-full text-left px-3 py-2.5 rounded-ctl border border-dashed border-white/10 flex items-center gap-2 text-[15px] text-brand-muted active:bg-white/5">
+                        <VMark theme={e.theme} size={9} outline className="opacity-60" />
+                        <span className="min-w-0"><span className="line-through">{e.wall}{e.sector ? ` · ${e.sector}` : ''}</span> · {e.state}</span>
+                      </button>
+                    )));
                   })()}
                 </div>
               );
@@ -3072,8 +3116,6 @@
       // štítek u stavění (posunuto / zrušeno / jiný den) podle týdne a stěny
       const changeTag = (wk, target) => { const c = [...changes].reverse().find(x => chFresh(x) && x.wk === wk && x.target === target && !x.lano && ['shift', 'cancel', 'date', 'replace'].includes(x.kind));
         return c ? ({ shift: 'posunuto', cancel: 'zrušeno', date: 'jiný den', replace: 'jiný profil' }[c.kind]) : null; };
-      const dayTags = {};
-      changes.forEach(c => { if (chFresh(c) && c.day && !c.lano && ['shift', 'cancel', 'date'].includes(c.kind)) dayTags[c.day] = ({ shift: 'posunuto', cancel: 'zrušeno', date: 'přesunuto' }[c.kind]); });
       // Zápis do (Cyril 9. 11.): kam až sahá Kam se zapsat. Nepovinný doc settings/zapis { do: 'YYYY-MM-DD' };
       // chybí-li nebo už minul, platí konec roku (červen–prosinec) nebo konec sezóny 31. 5. (leden–květen).
       // Lanové profily: nastavení z DB (settings/lano), cache v localStorage; bez něj LANO_DEFAULT
@@ -7074,7 +7116,7 @@
               </section>}
               <div className="space-y-6">
                 {Array.from({ length: kalCount }, (_, i) => (
-                  <MonthCalendar key={i} data={data} role={role} stickyTop={hdrH} me={me} picked={pick} dayTags={dayTags} compact={!isDesk}
+                  <MonthCalendar key={i} data={data} role={role} stickyTop={hdrH} me={me} picked={pick} wallTag={changeTag} compact={!isDesk}
                     onPick={pk => {
                       if (admin && (pk.kind === 'extra' || pk.kind === 'race')) { setPick(null); setSel(null); setHostDraft(null); setCalCard(calCardOf(pk)); return; }
                       setCalCard(null);
