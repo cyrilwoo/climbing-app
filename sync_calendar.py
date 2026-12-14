@@ -274,11 +274,12 @@ def lano_on(week_id, fw, cfg=LANO_DEFAULT):
     # {from} = sem přesunuté (staví se i mimo rytmus). Bez polí beze změny.
     if firestore_value(fw.get('monLanoCancelled')) is True:
         return False
+    # Do týdne, odkud lano odešlo (to), může přijít jiné (from) → přesun sem má přednost (Cyril 14. 12.).
     mv = firestore_value(fw.get('monLanoMove'))
-    if isinstance(mv, dict) and mv.get('to'):
-        return False
     if isinstance(mv, dict) and mv.get('from'):
         return True
+    if isinstance(mv, dict) and mv.get('to'):
+        return False
     c = firestore_value(fw.get('monLanoSlotCount'))
     if isinstance(c, dict) and 'integerValue' in c:   # REST tvar
         c = int(c['integerValue'])
