@@ -558,5 +558,120 @@
     "date": "2027-07-01",
     "wall": "Limit",
     "profile": "Dětská"
+  },
+  {
+    "date": "2027-07-15",
+    "wall": "Limit",
+    "profile": "Přední převis"
+  },
+  {
+    "date": "2027-07-20",
+    "wall": "Lanovka",
+    "profile": "Hříbek"
+  },
+  {
+    "date": "2027-07-29",
+    "wall": "Limit",
+    "profile": "Zadní převis"
+  },
+  {
+    "date": "2027-08-03",
+    "wall": "Lanovka",
+    "profile": "Dole kolmice + převis"
+  },
+  {
+    "date": "2027-08-12",
+    "wall": "Limit",
+    "profile": "Kolmice"
+  },
+  {
+    "date": "2027-08-17",
+    "wall": "Lanovka",
+    "profile": "Převis + Bizár"
+  },
+  {
+    "date": "2027-08-26",
+    "wall": "Limit",
+    "profile": "Dětská"
+  },
+  {
+    "date": "2027-08-31",
+    "wall": "Lanovka",
+    "profile": "Dole kout + Strop"
+  },
+  {
+    "date": "2027-09-07",
+    "wall": "Lanovka",
+    "profile": "Nový profil + nahoře kolmice"
+  },
+  {
+    "date": "2027-09-09",
+    "wall": "Limit",
+    "profile": "Přední převis"
+  },
+  {
+    "date": "2027-09-14",
+    "wall": "Lanovka",
+    "profile": "Hříbek"
+  },
+  {
+    "date": "2027-09-16",
+    "wall": "Limit",
+    "profile": "Zadní převis"
+  },
+  {
+    "date": "2027-09-17",
+    "wall": "Tělocvična",
+    "profile": "Tělocvična"
+  },
+  {
+    "date": "2027-09-21",
+    "wall": "Lanovka",
+    "profile": "Dole kolmice + převis"
+  },
+  {
+    "date": "2027-09-23",
+    "wall": "Limit",
+    "profile": "Kolmice"
+  },
+  {
+    "date": "2027-09-28",
+    "wall": "Lanovka",
+    "profile": "Převis + Bizár"
+  },
+  {
+    "date": "2027-10-05",
+    "wall": "Lanovka",
+    "profile": "Dole kout + Strop"
+  },
+  {
+    "date": "2027-10-07",
+    "wall": "Limit",
+    "profile": "Dětská"
+  },
+  {
+    "date": "2027-10-12",
+    "wall": "Lanovka",
+    "profile": "Nový profil + nahoře kolmice"
+  },
+  {
+    "date": "2027-10-14",
+    "wall": "Limit",
+    "profile": "Přední převis"
+  },
+  {
+    "date": "2027-10-15",
+    "wall": "Tělocvična",
+    "profile": "Tělocvična"
+  },
+  {
+    "date": "2027-10-19",
+    "wall": "Lanovka",
+    "profile": "Hříbek"
+  },
+  {
+    "date": "2027-10-21",
+    "wall": "Limit",
+    "profile": "Zadní převis"
   }
 ]
