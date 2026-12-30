@@ -560,6 +560,11 @@
     "profile": "Dětská"
   },
   {
+    "date": "2027-07-06",
+    "wall": "Lanovka",
+    "profile": "Nový profil + nahoře kolmice"
+  },
+  {
     "date": "2027-07-15",
     "wall": "Limit",
     "profile": "Přední převis"
@@ -673,5 +678,95 @@
     "date": "2027-10-21",
     "wall": "Limit",
     "profile": "Zadní převis"
+  },
+  {
+    "date": "2027-10-26",
+    "wall": "Lanovka",
+    "profile": "Dole kolmice + převis"
+  },
+  {
+    "date": "2027-10-28",
+    "wall": "Limit",
+    "profile": "Kolmice"
+  },
+  {
+    "date": "2027-11-02",
+    "wall": "Lanovka",
+    "profile": "Převis + Bizár"
+  },
+  {
+    "date": "2027-11-09",
+    "wall": "Lanovka",
+    "profile": "Dole kout + Strop"
+  },
+  {
+    "date": "2027-11-11",
+    "wall": "Limit",
+    "profile": "Dětská"
+  },
+  {
+    "date": "2027-11-12",
+    "wall": "Tělocvična",
+    "profile": "Tělocvična"
+  },
+  {
+    "date": "2027-11-16",
+    "wall": "Lanovka",
+    "profile": "Nový profil + nahoře kolmice"
+  },
+  {
+    "date": "2027-11-18",
+    "wall": "Limit",
+    "profile": "Přední převis"
+  },
+  {
+    "date": "2027-11-23",
+    "wall": "Lanovka",
+    "profile": "Hříbek"
+  },
+  {
+    "date": "2027-11-25",
+    "wall": "Limit",
+    "profile": "Zadní převis"
+  },
+  {
+    "date": "2027-11-30",
+    "wall": "Lanovka",
+    "profile": "Dole kolmice + převis"
+  },
+  {
+    "date": "2027-12-02",
+    "wall": "Limit",
+    "profile": "Kolmice"
+  },
+  {
+    "date": "2027-12-07",
+    "wall": "Lanovka",
+    "profile": "Převis + Bizár"
+  },
+  {
+    "date": "2027-12-10",
+    "wall": "Tělocvična",
+    "profile": "Tělocvična"
+  },
+  {
+    "date": "2027-12-14",
+    "wall": "Lanovka",
+    "profile": "Dole kout + Strop"
+  },
+  {
+    "date": "2027-12-16",
+    "wall": "Limit",
+    "profile": "Dětská"
+  },
+  {
+    "date": "2027-12-21",
+    "wall": "Lanovka",
+    "profile": "Nový profil + nahoře kolmice"
+  },
+  {
+    "date": "2027-12-23",
+    "wall": "Limit",
+    "profile": "Přední převis"
   }
 ]
